@@ -18,7 +18,7 @@ public:
         int expGained = 0;
         int healGained = 0;
     };
-    FrameCombatResult update(float dt, const PlayerSnapshot& player);
+    FrameCombatResult update(float dt, const PlayerSnapshot& player, float magnetRadius = 110.0f);
 
     // 繪製所有掉落物與怪物
     void draw() const;
@@ -26,6 +26,9 @@ public:
     // --- 供隊友武器系統呼叫的攻擊介面 ---
     // 1. 範圍傷害（適合近戰揮砍、爆炸、環繞武器）
     int damageEnemiesInCircle(Vec2 center, float radius, float damage);
+    int damageEnemiesInSector(Vec2 origin, float radius, float damage, Vec2* outDirection = nullptr);
+    // Fire at the nearest enemy's current position; the projectile then travels straight.
+    bool fireYellowProjectile(Vec2 origin, float targetRange = 500.0f);
 
     // 2. 單體最近目標傷害（適合自動射擊子彈，回傳是否有打中目標）
     bool damageClosestEnemy(Vec2 origin, float maxRange, float damage, Vec2* outHitPos = nullptr);
@@ -44,6 +47,7 @@ private:
     void spawnWaveEnemy(const PlayerSnapshot& player);
     void spawnBoss(const PlayerSnapshot& player);
     void onEnemyKilled(const Enemy& enemy);
+    void updateProjectiles(float dt);
     Vec2 getRandomOffscreenPos(const PlayerSnapshot& player) const;
 
     float screenW;
@@ -57,4 +61,10 @@ private:
 
     std::vector<Enemy> enemies;
     std::vector<DropItem> drops;
-};  
+    struct Projectile { Vec2 pos; Vec2 direction; float remaining; float trailTimer; };
+    struct Particle { Vec2 pos; Vec2 velocity; float life; };
+    struct Ripple { Vec2 pos; float life; };
+    std::vector<Projectile> projectiles;
+    std::vector<Particle> particles;
+    std::vector<Ripple> ripples;
+};

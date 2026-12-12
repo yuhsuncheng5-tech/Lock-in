@@ -16,9 +16,12 @@ void WaveSpawner::reset() {
     killCount = 0;
     enemies.clear();
     drops.clear();
+    projectiles.clear();
+    particles.clear();
+    ripples.clear();
 }
 
-WaveSpawner::FrameCombatResult WaveSpawner::update(float dt, const PlayerSnapshot& player) {
+WaveSpawner::FrameCombatResult WaveSpawner::update(float dt, const PlayerSnapshot& player, float magnetRadius) {
     FrameCombatResult result;
 
     if (phase == GamePhase::VICTORY || phase == GamePhase::GAME_OVER) {
@@ -64,6 +67,9 @@ WaveSpawner::FrameCombatResult WaveSpawner::update(float dt, const PlayerSnapsho
         }
     }
 
+    updateProjectiles(dt);
+    if (phase == GamePhase::VICTORY) return result;
+
     // 2. 更新所有怪物移動與玩家碰撞傷害
     CircleCollider playerCol{ player.pos, player.radius };
     for (auto& enemy : enemies) {
@@ -87,7 +93,7 @@ WaveSpawner::FrameCombatResult WaveSpawner::update(float dt, const PlayerSnapsho
     for (auto& drop : drops) {
         if (drop.isCollected()) continue;
 
-        drop.update(dt, player);
+        drop.update(dt, player, magnetRadius);
         if (drop.checkPickup(player)) {
             if (drop.getType() == DropType::EXP_GEM) {
                 result.expGained += drop.getValue();
@@ -113,6 +119,119 @@ void WaveSpawner::draw() const {
     for (const auto& enemy : enemies) {
         enemy.draw();
     }
+    for (const auto& particle : particles) {
+        float fade = std::max(0.0f, particle.life / 0.3f);
+        al_draw_filled_circle(particle.pos.x, particle.pos.y, 2.5f * fade,
+                              al_map_rgb(static_cast<int>(255 * fade), static_cast<int>(200 * fade), 25));
+    }
+    for (const auto& projectile : projectiles) {
+        al_draw_filled_circle(projectile.pos.x, projectile.pos.y, 9.0f, al_map_rgb(255, 185, 30));
+        al_draw_filled_circle(projectile.pos.x, projectile.pos.y, 5.0f, al_map_rgb(255, 245, 150));
+    }
+    for (const auto& ripple : ripples) {
+        float progress = 1.0f - ripple.life / 0.3f;
+        float fade = std::max(0.0f, ripple.life / 0.3f);
+        al_draw_circle(ripple.pos.x, ripple.pos.y, 8.0f + 55.0f * progress,
+                       al_map_rgb(static_cast<int>(255 * fade), static_cast<int>(210 * fade), 30), 3.0f);
+    }
+}
+
+bool WaveSpawner::fireYellowProjectile(Vec2 origin, float targetRange) {
+    if (phase != GamePhase::SURVIVAL && phase != GamePhase::BOSS_FIGHT) return false;
+    const Enemy* target = nullptr;
+    float closestSq = targetRange * targetRange;
+    for (const auto& enemy : enemies) {
+        if (!enemy.isAlive()) continue;
+        float dx = enemy.getPos().x - origin.x, dy = enemy.getPos().y - origin.y;
+        float distanceSq = dx * dx + dy * dy;
+        if (distanceSq <= closestSq) { closestSq = distanceSq; target = &enemy; }
+    }
+    if (!target) return false;
+    float dx = target->getPos().x - origin.x, dy = target->getPos().y - origin.y;
+    float distance = std::sqrt(dx * dx + dy * dy);
+    Vec2 direction = distance > 0.001f ? Vec2{dx / distance, dy / distance} : Vec2{1.0f, 0.0f};
+    projectiles.push_back({origin, direction, 600.0f, 0.0f});
+    return true;
+}
+
+void WaveSpawner::updateProjectiles(float dt) {
+    constexpr float speed = 600.0f, projectileRadius = 9.0f;
+    for (auto& particle : particles) {
+        particle.pos.x += particle.velocity.x * dt;
+        particle.pos.y += particle.velocity.y * dt;
+        particle.life -= dt;
+    }
+    particles.erase(std::remove_if(particles.begin(), particles.end(), [](const Particle& p) { return p.life <= 0.0f; }), particles.end());
+    for (auto& ripple : ripples) ripple.life -= dt;
+    ripples.erase(std::remove_if(ripples.begin(), ripples.end(), [](const Ripple& r) { return r.life <= 0.0f; }), ripples.end());
+
+    for (auto& projectile : projectiles) {
+        float step = std::min(speed * dt, projectile.remaining);
+        float earliest = step + 1.0f;
+        Enemy* hit = nullptr;
+        // Sweep the complete movement segment to avoid tunnelling through enemies.
+        for (auto& enemy : enemies) {
+            if (!enemy.isAlive()) continue;
+            float dx = enemy.getPos().x - projectile.pos.x, dy = enemy.getPos().y - projectile.pos.y;
+            float along = dx * projectile.direction.x + dy * projectile.direction.y;
+            float radius = enemy.getCollider().radius + projectileRadius;
+            float perpendicularSq = dx * dx + dy * dy - along * along;
+            if (perpendicularSq > radius * radius) continue;
+            float offset = std::sqrt(std::max(0.0f, radius * radius - perpendicularSq));
+            float entry = along - offset;
+            if (along + offset < 0.0f || entry > step) continue;
+            entry = std::max(0.0f, entry);
+            if (entry < earliest) { earliest = entry; hit = &enemy; }
+        }
+        float distance = hit ? earliest : step;
+        projectile.pos.x += projectile.direction.x * distance;
+        projectile.pos.y += projectile.direction.y * distance;
+        projectile.remaining -= distance;
+        projectile.trailTimer -= dt;
+        if (projectile.trailTimer <= 0.0f) {
+            Vec2 side{-projectile.direction.y, projectile.direction.x};
+            particles.push_back({projectile.pos, {side.x * 45.0f, side.y * 45.0f}, 0.3f});
+            particles.push_back({projectile.pos, {-side.x * 45.0f, -side.y * 45.0f}, 0.3f});
+            projectile.trailTimer = 0.05f;
+        }
+        if (hit) {
+            ripples.push_back({projectile.pos, 0.3f});
+            if (hit->takeDamage(40.0f)) onEnemyKilled(*hit);
+            projectile.remaining = 0.0f;
+        }
+        if (projectile.pos.x < -projectileRadius || projectile.pos.x > screenW + projectileRadius ||
+            projectile.pos.y < -projectileRadius || projectile.pos.y > screenH + projectileRadius)
+            projectile.remaining = 0.0f;
+    }
+    projectiles.erase(std::remove_if(projectiles.begin(), projectiles.end(), [](const Projectile& p) { return p.remaining <= 0.0f; }), projectiles.end());
+}
+
+int WaveSpawner::damageEnemiesInSector(Vec2 origin, float radius, float damage, Vec2* outDirection) {
+    Vec2 direction{1.0f, 0.0f};
+    float closestSq = radius * radius;
+    for (const auto& enemy : enemies) {
+        if (!enemy.isAlive()) continue;
+        float dx = enemy.getPos().x - origin.x, dy = enemy.getPos().y - origin.y;
+        float d = dx * dx + dy * dy;
+        if (d > 0.0001f && d <= closestSq) {
+            closestSq = d;
+            float length = std::sqrt(d);
+            direction = {dx / length, dy / length};
+        }
+    }
+    if (outDirection) *outDirection = direction;
+    int hits = 0;
+    for (auto& enemy : enemies) {
+        if (!enemy.isAlive()) continue;
+        float dx = enemy.getPos().x - origin.x, dy = enemy.getPos().y - origin.y;
+        float distance = std::sqrt(dx * dx + dy * dy);
+        if (distance <= radius + enemy.getCollider().radius &&
+            (distance < 0.001f || (dx * direction.x + dy * direction.y) / distance >= 0.7071f)) {
+            ++hits;
+            if (enemy.takeDamage(damage)) onEnemyKilled(enemy);
+        }
+    }
+    return hits;
 }
 
 int WaveSpawner::damageEnemiesInCircle(Vec2 center, float radius, float damage) {
