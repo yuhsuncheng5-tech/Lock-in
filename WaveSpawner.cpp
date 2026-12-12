@@ -21,6 +21,12 @@ void WaveSpawner::reset() {
     ripples.clear();
 }
 
+void WaveSpawner::startBossFight(const PlayerSnapshot& player) {
+    if (phase != GamePhase::SURVIVAL || !player.isAlive) return;
+    phase = GamePhase::BOSS_FIGHT;
+    spawnBoss(player);
+}
+
 WaveSpawner::FrameCombatResult WaveSpawner::update(float dt, const PlayerSnapshot& player, float magnetRadius) {
     FrameCombatResult result;
 
@@ -37,12 +43,10 @@ WaveSpawner::FrameCombatResult WaveSpawner::update(float dt, const PlayerSnapsho
     if (phase == GamePhase::SURVIVAL) {
         elapsedTime += dt;
 
-        // 滿 5 分鐘（300 秒）準時進入 Boss 戰
-        if (elapsedTime >= 300.0f) {
-            elapsedTime = 300.0f;
-            phase = GamePhase::BOSS_FIGHT;
-            enemies.clear(); // 清空場上雜魚，讓玩家專心單挑 Boss
-            spawnBoss(player);
+        // 2:30 進入 Boss 戰；保留場上敵人，不再生成一般怪。
+        if (elapsedTime >= 150.0f) {
+            elapsedTime = 150.0f;
+            startBossFight(player);
         } else {
             // 生怪間隔隨時間縮短：開局每 1.1 秒 1 隻 -> 4 分鐘後最快每 0.25 秒 1 隻
             float progress = elapsedTime / 300.0f; // 0.0 ~ 1.0
@@ -71,16 +75,10 @@ WaveSpawner::FrameCombatResult WaveSpawner::update(float dt, const PlayerSnapsho
     if (phase == GamePhase::VICTORY) return result;
 
     // 2. 更新所有怪物移動與玩家碰撞傷害
-    CircleCollider playerCol{ player.pos, player.radius };
     for (auto& enemy : enemies) {
         if (!enemy.isAlive()) continue;
 
-        enemy.update(dt, player);
-
-        if (enemy.getCollider().overlaps(playerCol)) {
-            // 回傳每秒接觸傷害（由玩家端決定無敵幀或扣血邏輯）
-            result.damageToPlayer += enemy.getContactDamage() * dt;
-        }
+        result.damageToPlayer += enemy.update(dt, player);
     }
 
     // 移除已死亡的怪物

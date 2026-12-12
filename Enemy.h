@@ -15,7 +15,7 @@ public:
     Enemy(EnemyType type, Vec2 spawnPos, float hpScale = 1.0f);
 
     // 每幀更新移動、AI 行為與狀態計時
-    void update(float dt, const PlayerSnapshot& player);
+    float update(float dt, const PlayerSnapshot& player);
 
     // 繪製怪物本體與血條
     void draw() const;
@@ -44,4 +44,10 @@ private:
 
     float hitFlashTimer = 0.0f; // 受擊閃白計時器
     float aiTimer = 0.0f;       // Boss 技能或特殊行為計時器
+    float animationTime = 0.0f;
+    int facing = 0;
+    enum class AttackState { CHASE, WINDUP, STRIKE, RECOVER };
+    AttackState attackState = AttackState::CHASE;
+    float attackTimer = 0.0f;
+    Vec2 attackDirection{1.0f, 0.0f};
 };

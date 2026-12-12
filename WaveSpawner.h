@@ -11,6 +11,9 @@ public:
     // 重置整場戰鬥（重新開始遊戲時呼叫）
     void reset();
 
+    // Start the boss fight immediately (also used by the B test key).
+    void startBossFight(const PlayerSnapshot& player);
+
     // 每幀更新時間、生怪邏輯、怪物移動、掉落物磁吸與碰撞
     // 回傳本幀玩家因碰觸怪物而受到的總傷害，以及撿到的總經驗值 / 補血量
     struct FrameCombatResult {
@@ -55,7 +58,7 @@ private:
 
     GamePhase phase = GamePhase::SURVIVAL;
     float elapsedTime = 0.0f;         // 總經過時間（0 ~ 300 秒為生存期）
-    float bossRemainingTime = 90.0f;  // 5:00 後的 90 秒 Boss 限時倒數
+    float bossRemainingTime = 90.0f;  // Boss 登場後的 90 秒限時倒數
     float spawnTimer = 0.0f;
     int killCount = 0;
 

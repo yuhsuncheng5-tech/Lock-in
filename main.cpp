@@ -9,6 +9,7 @@
 #include <array>
 #include "CombatInterface.h"
 #include "WaveSpawner.h"
+#include "SpriteAssets.h"
 
 int main() {
     std::srand(static_cast<unsigned int>(std::time(nullptr)));
@@ -20,6 +21,7 @@ int main() {
     if (!al_init()) return -1;
     al_init_primitives_addon();
     al_init_font_addon();
+    bool imageReady = al_init_image_addon();
     al_install_keyboard();
     if (!al_install_mouse()) {
         std::fprintf(stderr, "Failed to initialize mouse.\n");
@@ -41,6 +43,8 @@ int main() {
         return -1;
     }
     al_show_mouse_cursor(display);
+    if (imageReady) spriteAssets.load();
+    else std::fprintf(stderr, "Image addon unavailable; using shape placeholders.\n");
 
     al_set_window_title(display, "LOCK IN! - Prototype Test");
     al_register_event_source(queue, al_get_display_event_source(display));
@@ -50,6 +54,9 @@ int main() {
 
     // --- 模擬玩家數值（之後可替換為隊友寫的 Player 類別） ---
     PlayerSnapshot player;
+    float playerAnimationTime = 0.0f;
+    bool playerFaceLeft = false;
+    bool playerMoving = false;
     float playerHp = 100.0f;
     float playerMaxHp = 100.0f;
     float playerSpeed = 230.0f;
@@ -79,6 +86,7 @@ int main() {
 
     auto resetGame = [&]() {
         player.pos = { SCREEN_W * 0.5f, SCREEN_H * 0.5f };
+        playerAnimationTime = 0.0f; playerMoving = false; playerFaceLeft = false;
         player.radius = 18.0f;
         player.isAlive = true;
         playerHp = playerMaxHp = 100.0f;
@@ -173,10 +181,9 @@ int main() {
                     missTimer = 0.5f; effectType = 3; effectTimer = 0.5f;
                 }
             }
-            // 測試快捷鍵：按 B 直接跳到 4:58 測試 Boss 戰
+            // 測試快捷鍵：按 B 立即開始 Boss 戰，保留現有敵人。
             if (ev.keyboard.keycode == ALLEGRO_KEY_B && pendingUpgrades == 0 && spawner.getPhase() == GamePhase::SURVIVAL) {
-                float skip = 298.0f - spawner.getElapsedTime();
-                if (skip > 0.0f) spawner.update(skip, player);
+                spawner.startBossFight(player);
             }
         } else if (ev.type == ALLEGRO_EVENT_KEY_UP) {
             keys[ev.keyboard.keycode] = false;
@@ -209,6 +216,9 @@ int main() {
                 if (keys[ALLEGRO_KEY_A] || keys[ALLEGRO_KEY_LEFT])  moveX -= 1.0f;
                 if (keys[ALLEGRO_KEY_D] || keys[ALLEGRO_KEY_RIGHT]) moveX += 1.0f;
 
+                playerMoving = moveX != 0.0f || moveY != 0.0f;
+                playerAnimationTime += dt;
+                if (moveX != 0.0f) playerFaceLeft = moveX < 0.0f;
                 if (moveX != 0.0f || moveY != 0.0f) {
                     float len = std::sqrt(moveX * moveX + moveY * moveY);
                     player.pos.x += (moveX / len) * playerSpeed * dt;
@@ -284,8 +294,11 @@ int main() {
 
             // 畫出玩家（青綠色圓球）
             if (player.isAlive) {
-                al_draw_filled_circle(player.pos.x, player.pos.y, player.radius, al_map_rgb(70, 220, 160));
-                al_draw_circle(player.pos.x, player.pos.y, player.radius, al_map_rgb(255, 255, 255), 2.0f);
+                al_draw_circle(player.pos.x, player.pos.y, player.radius + 5.0f, al_map_rgb(70, 220, 160), 2.0f);
+                if (!spriteAssets.drawHero(playerAnimationTime, player.pos.x, player.pos.y, 64.0f, playerMoving, playerFaceLeft)) {
+                    al_draw_filled_circle(player.pos.x, player.pos.y, player.radius, al_map_rgb(70, 220, 160));
+                    al_draw_circle(player.pos.x, player.pos.y, player.radius, al_map_rgb(255, 255, 255), 2.0f);
+                }
             }
 
             // 畫出自動射擊光束
@@ -313,7 +326,7 @@ int main() {
             GamePhase phase = spawner.getPhase();
             if (phase == GamePhase::SURVIVAL) {
                 int sec = static_cast<int>(spawner.getElapsedTime());
-                std::snprintf(hud, sizeof(hud), "TIME: %02d:%02d / 05:00   HP: %.0f/%.0f   LV: %d (%d/%d)   KILLS: %d   [B: Boss Test]",
+                std::snprintf(hud, sizeof(hud), "TIME: %02d:%02d / 02:30   HP: %.0f/%.0f   LV: %d (%d/%d)   KILLS: %d   [B: Boss Test]",
                               sec / 60, sec % 60, playerHp, playerMaxHp, level, exp, expToNext, spawner.getKillCount());
             } else if (phase == GamePhase::BOSS_FIGHT) {
                 std::snprintf(hud, sizeof(hud), "BOSS FIGHT! TIME LEFT: %.1fs   HP: %.0f/%.0f   LV: %d   KILLS: %d",
@@ -344,6 +357,7 @@ int main() {
         }
     }
 
+    spriteAssets.clear();
     al_destroy_font(font);
     al_destroy_timer(timer);
     al_destroy_event_queue(queue);

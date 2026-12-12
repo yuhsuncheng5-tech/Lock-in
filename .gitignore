@@ -1,2 +1,4 @@
 *.exe
 *.o
+/assets/third_party/craftpix_slimes/
+/assets/third_party/craftpix_cyberpunk/

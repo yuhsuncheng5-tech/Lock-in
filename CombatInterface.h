@@ -20,10 +20,10 @@ struct CircleCollider {
     }
 };
 
-// 遊戲進行階段（對應 6.5 分鐘總時長與 5:00 Boss 戰規則）
+// 遊戲進行階段（2:30 進入 Boss 戰，限時 90 秒）
 enum class GamePhase {
-    SURVIVAL,   // 0:00 ~ 5:00 生存怪海階段
-    BOSS_FIGHT, // 5:00 ~ 6:30 限時 90 秒 Boss 戰
+    SURVIVAL,   // 0:00 ~ 2:30 生存怪海階段
+    BOSS_FIGHT, // 限時 90 秒 Boss 戰
     VICTORY,    // 擊敗 Boss 獲勝
     GAME_OVER   // 玩家死亡或 90 秒內未擊殺 Boss
 };
