@@ -1,23 +1,36 @@
 #pragma once
 #include "CombatInterface.h"
 #include <allegro5/allegro_primitives.h>
+#include <cstdint>
 
 // 敵人類型
 enum class EnemyType {
-    NORMAL,  // 基礎小怪：穩定朝玩家移動
-    FAST,    // 快速怪：血量較低但移動速度快
-    TANK,    // 坦克怪：高血量、體型大、移動較慢
-    BOSS     // 5:00 登場的關卡 Boss
+    NORMAL,   // 基礎小怪：穩定朝玩家移動並近戰揮擊
+    FAST,     // 快速怪：血量較低但移動速度快
+    TANK,     // 坦克怪：高血量、體型大、移動較慢
+    CHARGER,  // 衝刺怪：追蹤 -> 紅色預警線蓄力 -> 高速衝刺 -> 硬直恢復
+    BOSS      // 關卡 Boss：依血量切換三階段行為模式
+};
+
+// 敵人 AI 行為狀態（用於有限狀態機 FSM 與報告狀態圖）
+enum class EnemyAIState {
+    CHASE,      // 追蹤玩家
+    WINDUP,     // 近戰揮擊前搖
+    STRIKE,     // 近戰揮擊判定
+    CHARGE,     // 遠程衝刺蓄力（顯示紅色預警線）
+    DASH,       // 高速衝刺突進
+    AOE_CHARGE, // Boss 範圍震地蓄力（顯示紅色圓圈預警）
+    RECOVER     // 攻擊後硬直恢復
 };
 
 class Enemy {
 public:
     Enemy(EnemyType type, Vec2 spawnPos, float hpScale = 1.0f);
 
-    // 每幀更新移動、AI 行為與狀態計時
+    // 每幀更新移動、AI 狀態轉移與傷害判定
     float update(float dt, const PlayerSnapshot& player);
 
-    // 繪製怪物本體與血條
+    // 繪製怪物本體、預警線／預警圈與血條
     void draw() const;
 
     // 承受傷害（回傳 true 代表此擊造成怪物死亡）
@@ -27,12 +40,17 @@ public:
     bool isAlive() const { return hp > 0.0f; }
     bool isBoss() const { return type == EnemyType::BOSS; }
     EnemyType getType() const { return type; }
+    std::uint64_t getId() const { return id; }
+    EnemyAIState getAIState() const { return aiState; }
+    int getBossPhase() const; // 1, 2, 或 3
     Vec2 getPos() const { return pos; }
     float getContactDamage() const { return contactDamage; }
     int getExpReward() const { return expReward; }
     CircleCollider getCollider() const { return { pos, radius }; }
 
 private:
+    inline static std::uint64_t nextId = 1;
+    std::uint64_t id = nextId++;
     EnemyType type;
     Vec2 pos;
     float radius;
@@ -43,11 +61,15 @@ private:
     int expReward;
 
     float hitFlashTimer = 0.0f; // 受擊閃白計時器
-    float aiTimer = 0.0f;       // Boss 技能或特殊行為計時器
+    float skillCooldown = 0.0f; // 特殊技能（衝刺／震地）冷卻計時器
     float animationTime = 0.0f;
     int facing = 0;
-    enum class AttackState { CHASE, WINDUP, STRIKE, RECOVER };
-    AttackState attackState = AttackState::CHASE;
-    float attackTimer = 0.0f;
-    Vec2 attackDirection{1.0f, 0.0f};
+
+    EnemyAIState aiState = EnemyAIState::CHASE;
+    float stateTimer = 0.0f;
+    float stateMaxDuration = 0.0f;
+    Vec2 actionDirection{1.0f, 0.0f};
+    bool hasHitThisAction = false; // 確保單次衝刺或震地只會扣一次血
+
+    void enterState(EnemyAIState nextState, float duration);
 };

@@ -9,6 +9,16 @@ constexpr float fastWindup = 0.21f;
 constexpr float bossWindup = 0.35f;
 constexpr float strikeDuration = 0.09f;
 constexpr float recoveryDuration = 0.35f;
+
+// 衝刺怪與 Boss 技能參數
+constexpr float chargerTriggerRange = 260.0f;
+constexpr float chargerChargeTime = 0.75f;
+constexpr float chargerDashTime = 0.35f;
+constexpr float chargerDashSpeed = 520.0f;
+constexpr float chargerRecoverTime = 0.90f;
+
+constexpr float bossAoeRadius = 175.0f;
+constexpr float bossAoeChargeTime = 0.95f;
 }
 
 Enemy::Enemy(EnemyType type, Vec2 spawnPos, float hpScale)
@@ -38,116 +48,275 @@ Enemy::Enemy(EnemyType type, Vec2 spawnPos, float hpScale)
             expReward = 35;
             break;
 
+        case EnemyType::CHARGER:
+            radius = 15.0f;
+            speed = 105.0f;
+            maxHp = 36.0f * hpScale;
+            contactDamage = 14.0f;
+            expReward = 22;
+            skillCooldown = 1.0f;
+            break;
+
         case EnemyType::BOSS:
             radius = 46.0f;
             speed = 80.0f;
             maxHp = 1800.0f * hpScale;
             contactDamage = 30.0f;
             expReward = 500;
+            skillCooldown = 2.0f;
             break;
     }
-    // Apply the same difficulty multiplier to every enemy, including the boss.
+
     maxHp *= 2.0f;
     contactDamage *= 2.0f;
     hp = maxHp;
+}
+
+int Enemy::getBossPhase() const {
+    if (type != EnemyType::BOSS || maxHp <= 0.0f) return 1;
+    float ratio = hp / maxHp;
+    if (ratio <= 0.30f) return 3; // 第三階段：狂暴震地 + 高速追蹤
+    if (ratio <= 0.60f) return 2; // 第二階段：預警線衝刺突進
+    return 1;                     // 第一階段：基礎追蹤與近戰揮擊
+}
+
+void Enemy::enterState(EnemyAIState nextState, float duration) {
+    aiState = nextState;
+    stateTimer = duration;
+    stateMaxDuration = duration;
+    hasHitThisAction = false;
 }
 
 float Enemy::update(float dt, const PlayerSnapshot& player) {
     if (hitFlashTimer > 0.0f) {
         hitFlashTimer = std::max(0.0f, hitFlashTimer - dt);
     }
+    if (skillCooldown > 0.0f) {
+        skillCooldown = std::max(0.0f, skillCooldown - dt);
+    }
 
     if (!isAlive() || !player.isAlive) return 0.0f;
+    // Keep idle/recovery animation advancing even while movement is paused.
+    if (aiState != EnemyAIState::CHASE && aiState != EnemyAIState::DASH)
+        animationTime += dt;
 
     float dx = player.pos.x - pos.x;
     float dy = player.pos.y - pos.y;
     float dist = std::sqrt(dx * dx + dy * dy);
+    Vec2 dirToPlayer = (dist > 0.001f) ? Vec2{dx / dist, dy / dist} : Vec2{1.0f, 0.0f};
 
-    if (attackState == AttackState::WINDUP) {
-        attackTimer -= dt;
-        if (attackTimer <= 0.0f) {
-            attackState = AttackState::STRIKE;
-            attackTimer = strikeDuration;
-            CircleCollider strike{{pos.x + attackDirection.x * (radius + 14.0f), pos.y + attackDirection.y * (radius + 14.0f)}, radius + 10.0f};
+    // --- 狀態 1：近戰揮擊前搖 (WINDUP) ---
+    if (aiState == EnemyAIState::WINDUP) {
+        stateTimer -= dt;
+        if (stateTimer <= 0.0f) {
+            enterState(EnemyAIState::STRIKE, strikeDuration);
+            CircleCollider strike{
+                {pos.x + actionDirection.x * (radius + 14.0f),
+                 pos.y + actionDirection.y * (radius + 14.0f)},
+                radius + 10.0f
+            };
             return strike.overlaps({player.pos, player.radius}) ? contactDamage : 0.0f;
         }
         return 0.0f;
     }
-    if (attackState == AttackState::STRIKE || attackState == AttackState::RECOVER) {
-        attackTimer -= dt;
-        if (attackTimer <= 0.0f) {
-            if (attackState == AttackState::STRIKE) { attackState = AttackState::RECOVER; attackTimer = recoveryDuration; }
-            else attackState = AttackState::CHASE;
+
+    // --- 狀態 2：近戰揮擊判定 (STRIKE) ---
+    if (aiState == EnemyAIState::STRIKE) {
+        stateTimer -= dt;
+        if (stateTimer <= 0.0f) {
+            enterState(EnemyAIState::RECOVER, recoveryDuration);
         }
         return 0.0f;
     }
-    if (dist <= radius + player.radius + 28.0f) {
-        attackDirection = dist > 0.001f ? Vec2{dx / dist, dy / dist} : Vec2{1.0f, 0.0f};
-        facing = spriteDirection(attackDirection.x, attackDirection.y, facing);
-        attackState = AttackState::WINDUP;
-        attackTimer = type == EnemyType::FAST ? fastWindup : type == EnemyType::BOSS ? bossWindup : normalWindup;
+
+    // --- 狀態 3：衝刺蓄力預警 (CHARGE) ---
+    if (aiState == EnemyAIState::CHARGE) {
+        stateTimer -= dt;
+        // 前半段微調瞄準玩家，後半段鎖定方向給玩家閃避空間
+        if (stateTimer > stateMaxDuration * 0.35f) {
+            actionDirection = dirToPlayer;
+            facing = spriteDirection(actionDirection.x, actionDirection.y, facing);
+        }
+        if (stateTimer <= 0.0f) {
+            float dashTime = (type == EnemyType::BOSS) ? 0.45f : chargerDashTime;
+            enterState(EnemyAIState::DASH, dashTime);
+        }
         return 0.0f;
     }
+
+    // --- 狀態 4：高速衝刺突進 (DASH) ---
+    if (aiState == EnemyAIState::DASH) {
+        stateTimer -= dt;
+        animationTime += dt * 2.5f;
+        float dashSpd = (type == EnemyType::BOSS) ? 580.0f : chargerDashSpeed;
+        pos.x += actionDirection.x * dashSpd * dt;
+        pos.y += actionDirection.y * dashSpd * dt;
+
+
+        pos.x = std::clamp(pos.x, radius, 2400.0f - radius);
+        pos.y = std::clamp(pos.y, radius, 2400.0f - radius);
+
+        float dmg = 0.0f;
+        if (!hasHitThisAction && getCollider().overlaps({player.pos, player.radius})) {
+            hasHitThisAction = true;
+            dmg = contactDamage * 1.25f;
+        }
+
+        if (stateTimer <= 0.0f) {
+            skillCooldown = (type == EnemyType::BOSS) ? 3.2f : 2.2f;
+            enterState(EnemyAIState::RECOVER, (type == EnemyType::BOSS) ? 0.65f : chargerRecoverTime);
+        }
+        return dmg;
+    }
+
+    // --- 狀態 5：Boss 範圍震地蓄力 (AOE_CHARGE) ---
+    if (aiState == EnemyAIState::AOE_CHARGE) {
+        stateTimer -= dt;
+        if (stateTimer <= 0.0f) {
+            skillCooldown = 3.0f;
+            enterState(EnemyAIState::RECOVER, 0.70f);
+            CircleCollider aoeCollider{pos, bossAoeRadius};
+            return aoeCollider.overlaps({player.pos, player.radius}) ? contactDamage * 1.4f : 0.0f;
+        }
+        return 0.0f;
+    }
+
+    // --- 狀態 6：攻擊後硬直恢復 (RECOVER) ---
+    if (aiState == EnemyAIState::RECOVER) {
+        stateTimer -= dt;
+        if (stateTimer <= 0.0f) {
+            enterState(EnemyAIState::CHASE, 0.0f);
+        }
+        return 0.0f;
+    }
+
+    // --- 狀態 7：追蹤玩家與技能觸發判斷 (CHASE) ---
+    // A. 衝刺怪進入射程且冷卻完畢 -> 切換至蓄力預警
+    if (type == EnemyType::CHARGER && skillCooldown <= 0.0f && dist <= chargerTriggerRange) {
+        actionDirection = dirToPlayer;
+        facing = spriteDirection(actionDirection.x, actionDirection.y, facing);
+        enterState(EnemyAIState::CHARGE, chargerChargeTime);
+        return 0.0f;
+    }
+
+    // B. Boss 依階段觸發專屬技能
+    if (type == EnemyType::BOSS && skillCooldown <= 0.0f) {
+        int phase = getBossPhase();
+        if (phase == 2 && dist <= 420.0f) {
+            actionDirection = dirToPlayer;
+            facing = spriteDirection(actionDirection.x, actionDirection.y, facing);
+            enterState(EnemyAIState::CHARGE, 0.85f);
+            return 0.0f;
+        } else if (phase == 3 && dist <= bossAoeRadius + 40.0f) {
+            enterState(EnemyAIState::AOE_CHARGE, bossAoeChargeTime);
+            return 0.0f;
+        }
+    }
+
+    // C. 進入近戰距離 -> 切換至近戰前搖
+    if (dist <= radius + player.radius + 28.0f) {
+        actionDirection = dirToPlayer;
+        facing = spriteDirection(actionDirection.x, actionDirection.y, facing);
+        float windup = (type == EnemyType::FAST) ? fastWindup :
+                       (type == EnemyType::BOSS) ? bossWindup : normalWindup;
+        enterState(EnemyAIState::WINDUP, windup);
+        return 0.0f;
+    }
+
+    // D. 一般追蹤移動
     if (dist > 0.001f) {
         animationTime += dt;
         facing = spriteDirection(dx, dy, facing);
-        float dirX = dx / dist;
-        float dirY = dy / dist;
         float currentSpeed = speed;
-
-        // Boss 特殊機制：每 4 秒進行一次 0.6 秒的加速衝刺
-        if (type == EnemyType::BOSS) {
-            aiTimer += dt;
-            float cycle = std::fmod(aiTimer, 4.0f);
-            if (cycle > 3.4f) {
-                currentSpeed *= 2.6f;
-            }
+        if (type == EnemyType::BOSS && getBossPhase() == 3) {
+            currentSpeed *= 1.35f; // 三階段狂暴移速提升
         }
-
-        pos.x += dirX * currentSpeed * dt;
-        pos.y += dirY * currentSpeed * dt;
+        pos.x += dirToPlayer.x * currentSpeed * dt;
+        pos.y += dirToPlayer.y * currentSpeed * dt;
     }
+
     return 0.0f;
 }
 
 void Enemy::draw() const {
     if (!isAlive()) return;
 
+    // 1. 繪製衝刺預警線（CHARGE 狀態）
+    if (aiState == EnemyAIState::CHARGE && stateMaxDuration > 0.0f) {
+        float progress = 1.0f - (stateTimer / stateMaxDuration); // 0.0 -> 1.0
+        float dashSpd = (type == EnemyType::BOSS) ? 580.0f : chargerDashSpeed;
+        float dashTime = (type == EnemyType::BOSS) ? 0.45f : chargerDashTime;
+        float lineLen = dashSpd * dashTime;
+
+        Vec2 endPos{
+            pos.x + actionDirection.x * lineLen,
+            pos.y + actionDirection.y * lineLen
+        };
+
+        // 紅色警示線（隨蓄力進度變亮變粗）
+        ALLEGRO_COLOR warnColor = al_map_rgba(255, static_cast<unsigned char>(60 + 140 * progress), 50, 190);
+        al_draw_line(pos.x, pos.y, endPos.x, endPos.y, warnColor, 2.0f + progress * 4.0f);
+        al_draw_circle(endPos.x, endPos.y, radius * 0.6f, warnColor, 2.0f);
+    }
+
+    // 2. 繪製 Boss 範圍震地預警圈（AOE_CHARGE 狀態）
+    if (aiState == EnemyAIState::AOE_CHARGE && stateMaxDuration > 0.0f) {
+        float progress = 1.0f - (stateTimer / stateMaxDuration);
+        al_draw_filled_circle(pos.x, pos.y, bossAoeRadius * progress, al_map_rgba(255, 45, 45, 55));
+        al_draw_circle(pos.x, pos.y, bossAoeRadius, al_map_rgb(255, 70, 70), 3.0f);
+    }
+
+    // 3. 決定怪物主體顏色
     ALLEGRO_COLOR bodyColor;
     switch (type) {
-        case EnemyType::NORMAL: bodyColor = al_map_rgb(220, 75, 75);   break; // 紅色
-        case EnemyType::FAST:   bodyColor = al_map_rgb(245, 190, 50);  break; // 黃色
-        case EnemyType::TANK:   bodyColor = al_map_rgb(130, 80, 190);  break; // 紫色
-        case EnemyType::BOSS:   bodyColor = al_map_rgb(185, 25, 45);   break; // 深紅巨怪
+        case EnemyType::NORMAL:  bodyColor = al_map_rgb(220, 75, 75);   break; // 紅色
+        case EnemyType::FAST:    bodyColor = al_map_rgb(245, 190, 50);  break; // 黃色
+        case EnemyType::TANK:    bodyColor = al_map_rgb(130, 80, 190);  break; // 紫色
+        case EnemyType::CHARGER: bodyColor = al_map_rgb(255, 115, 30);  break; // 亮橘色衝刺怪
+        case EnemyType::BOSS:
+            if (getBossPhase() == 3)      bodyColor = al_map_rgb(255, 20, 80);  // 三階段狂暴洋紅
+            else if (getBossPhase() == 2) bodyColor = al_map_rgb(220, 60, 20);  // 二階段橘紅
+            else                          bodyColor = al_map_rgb(185, 25, 45);  // 一階段深紅
+            break;
     }
 
-    // 受擊瞬間閃白
+    // 硬直恢復時顏色變暗提示可反擊；受擊瞬間閃白
     if (hitFlashTimer > 0.0f) {
         bodyColor = al_map_rgb(255, 255, 255);
+    } else if (aiState == EnemyAIState::RECOVER) {
+        bodyColor = al_map_rgb(120, 130, 145);
     }
 
-    int spriteType = type == EnemyType::NORMAL ? 2 : type == EnemyType::FAST ? 1 : type == EnemyType::TANK ? 0 : 3;
-    float poseOffset = attackState == AttackState::WINDUP ? -5.0f : attackState == AttackState::STRIKE ? 12.0f : 0.0f;
-    float drawX = pos.x + attackDirection.x * poseOffset, drawY = pos.y + attackDirection.y * poseOffset;
-    if (attackState == AttackState::WINDUP || attackState == AttackState::STRIKE) {
-        float x = pos.x + attackDirection.x * (radius + 14.0f), y = pos.y + attackDirection.y * (radius + 14.0f);
-        ALLEGRO_COLOR color = attackState == AttackState::WINDUP ? al_map_rgb(240, 100, 70) : al_map_rgb(255, 220, 120);
-        al_draw_circle(x, y, radius + 10.0f, color, attackState == AttackState::WINDUP ? 2.0f : 4.0f);
+    int spriteType = (type == EnemyType::NORMAL) ? 2 :
+                     (type == EnemyType::FAST || type == EnemyType::CHARGER) ? 1 :
+                     (type == EnemyType::TANK) ? 0 : 3;
+
+    float poseOffset = (aiState == EnemyAIState::WINDUP || aiState == EnemyAIState::CHARGE) ? -6.0f :
+                       (aiState == EnemyAIState::STRIKE || aiState == EnemyAIState::DASH) ? 12.0f : 0.0f;
+    float drawX = pos.x + actionDirection.x * poseOffset;
+    float drawY = pos.y + actionDirection.y * poseOffset;
+
+    if (aiState == EnemyAIState::WINDUP || aiState == EnemyAIState::STRIKE) {
+        float x = pos.x + actionDirection.x * (radius + 14.0f);
+        float y = pos.y + actionDirection.y * (radius + 14.0f);
+        ALLEGRO_COLOR color = (aiState == EnemyAIState::WINDUP) ? al_map_rgb(240, 100, 70) : al_map_rgb(255, 220, 120);
+        al_draw_circle(x, y, radius + 10.0f, color, (aiState == EnemyAIState::WINDUP) ? 2.0f : 4.0f);
     }
+
     bool drawn = false;
     if (type == EnemyType::NORMAL) {
         SpriteAssets::SlimeAction action = SpriteAssets::IDLE;
         int frame = 0;
-        if (attackState == AttackState::WINDUP) {
+        if (aiState == EnemyAIState::WINDUP) {
             action = SpriteAssets::ATTACK;
-            frame = std::min(4, static_cast<int>((normalWindup - attackTimer) / normalWindup * 5.0f));
-        } else if (attackState == AttackState::STRIKE) {
+            frame = std::min(4, static_cast<int>((normalWindup - stateTimer) / normalWindup * 5.0f));
+        } else if (aiState == EnemyAIState::STRIKE) {
             action = SpriteAssets::ATTACK;
-            frame = 5 + std::min(4, static_cast<int>((strikeDuration - attackTimer) / strikeDuration * 5.0f));
+            frame = 5 + std::min(4, static_cast<int>((strikeDuration - stateTimer) / strikeDuration * 5.0f));
         } else if (hitFlashTimer > 0.0f) {
             action = SpriteAssets::HURT;
             frame = std::min(4, static_cast<int>((0.25f - hitFlashTimer) / 0.25f * 5.0f));
-        } else if (attackState == AttackState::CHASE) {
+        } else if (aiState == EnemyAIState::CHASE) {
             action = SpriteAssets::WALK;
             frame = static_cast<int>(animationTime * 10.0f) % 8;
         } else {
@@ -155,15 +324,31 @@ void Enemy::draw() const {
         }
         drawn = spriteAssets.drawSlime(action, facing, frame, drawX, drawY, radius * 6.0f);
     }
-    if (!drawn) drawn = spriteAssets.draw(spriteType, facing, animationTime, drawX, drawY, radius * 3.0f, attackState == AttackState::CHASE);
+
     if (!drawn) {
-        al_draw_filled_circle(pos.x, pos.y, radius, bodyColor);
-        al_draw_circle(pos.x, pos.y, radius, al_map_rgb(255, 255, 255), (type == EnemyType::BOSS) ? 3.0f : 1.5f);
-    } else if (hitFlashTimer > 0.0f) {
-        al_draw_circle(pos.x, pos.y, radius * 1.15f, al_map_rgb(255, 255, 255), 2.0f);
+        drawn = spriteAssets.draw(spriteType, facing, animationTime, drawX, drawY, radius * 3.0f,
+                                  aiState == EnemyAIState::CHASE || aiState == EnemyAIState::DASH);
     }
 
-    // 血條顯示（Boss 永遠顯示；小怪受傷後顯示）
+    if (!drawn) {
+        al_draw_filled_circle(drawX, drawY, radius, bodyColor);
+        // 衝刺怪加上雙層外框辨識
+        if (type == EnemyType::CHARGER) {
+            al_draw_circle(drawX, drawY, radius + 3.0f, al_map_rgb(255, 200, 80), 2.0f);
+        }
+        al_draw_circle(drawX, drawY, radius, al_map_rgb(255, 255, 255), (type == EnemyType::BOSS) ? 3.0f : 1.5f);
+    } else if (hitFlashTimer > 0.0f) {
+        al_draw_circle(drawX, drawY, radius * 1.15f, al_map_rgb(255, 255, 255), 2.0f);
+    }
+
+    // Keep the charger distinct from the fast wolf even with sprite art enabled.
+    if (drawn && type == EnemyType::CHARGER)
+        al_draw_circle(pos.x, pos.y, radius + 5.0f, al_map_rgb(255, 160, 45), 2.0f);
+    if (drawn && type == EnemyType::BOSS && getBossPhase() > 1)
+        al_draw_circle(pos.x, pos.y, radius + 7.0f,
+                       getBossPhase() == 3 ? al_map_rgb(255, 45, 95) : al_map_rgb(255, 140, 35), 3.0f);
+
+    // 4. 血條顯示（Boss 永遠顯示並標示階段刻度；小怪受傷後顯示）
     if (type == EnemyType::BOSS || hp < maxHp) {
         float barWidth = radius * 2.2f;
         float barHeight = (type == EnemyType::BOSS) ? 8.0f : 5.0f;
@@ -173,6 +358,12 @@ void Enemy::draw() const {
 
         al_draw_filled_rectangle(barX, barY, barX + barWidth, barY + barHeight, al_map_rgb(40, 40, 40));
         al_draw_filled_rectangle(barX, barY, barX + barWidth * hpRatio, barY + barHeight, al_map_rgb(230, 55, 55));
+
+        // Boss 血條加上 60% 與 30% 的階段轉換刻度線
+        if (type == EnemyType::BOSS) {
+            al_draw_line(barX + barWidth * 0.6f, barY, barX + barWidth * 0.6f, barY + barHeight, al_map_rgb(255, 255, 255), 1.5f);
+            al_draw_line(barX + barWidth * 0.3f, barY, barX + barWidth * 0.3f, barY + barHeight, al_map_rgb(255, 255, 255), 1.5f);
+        }
     }
 }
 

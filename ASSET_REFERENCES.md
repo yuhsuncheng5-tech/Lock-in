@@ -16,7 +16,7 @@
 ### 課程範本暫用角色圖片
 
 - 來源：專案內 `CSI2P2-Final-Project-Template/assets/image/monster/`，參考 [課程範本 repository](https://github.com/lightbulb12294/CSI2P2-Final-Project-Template)。
-- 用途：`WolfKnight` 暫時用於坦克怪；`CaveMan` 作為一般怪缺少史萊姆圖片時的備用；`Wolf` 用於快速怪；`DemonNinja` 用於 Boss。
+- 用途：`WolfKnight` 暫時用於坦克怪；`CaveMan` 作為一般怪缺少史萊姆圖片時的備用；`Wolf` 用於快速怪及衝刺怪（衝刺怪另外顯示橘色標記）；`DemonNinja` 用於 Boss。
 - 原始美術作者與素材授權：尚未確認；課程範本包含圖片本身不代表可自由公開重新散布，使用及提交前應查明來源與授權。
 - 狀態：這些是測試用外觀，之後可替換；若範本素材不存在，程式會退回幾何圖形。
 
