@@ -14,6 +14,7 @@ void WaveSpawner::reset() {
     bossRemainingTime = 90.0f;
     spawnTimer = 0.5f;
     killCount = 0;
+    lastBossPhase = 1;
     enemies.clear();
     drops.clear();
     projectiles.clear();
@@ -24,6 +25,7 @@ void WaveSpawner::reset() {
 void WaveSpawner::startBossFight(const PlayerSnapshot& player) {
     if (phase != GamePhase::SURVIVAL || !player.isAlive) return;
     phase = GamePhase::BOSS_FIGHT;
+    lastBossPhase = 1;
     spawnBoss(player);
 }
 
@@ -48,15 +50,14 @@ WaveSpawner::FrameCombatResult WaveSpawner::update(float dt, const PlayerSnapsho
             elapsedTime = 150.0f;
             startBossFight(player);
         } else {
-            // 生怪間隔隨時間縮短：開局每 1.1 秒 1 隻 -> 4 分鐘後最快每 0.25 秒 1 隻
-            float progress = elapsedTime / 300.0f; // 0.0 ~ 1.0
+            // 生怪間隔隨時間縮短
+            float progress = elapsedTime / 300.0f;
             float currentInterval = std::max(0.25f, 1.1f - progress * 0.85f);
 
             spawnTimer -= dt;
             if (spawnTimer <= 0.0f) {
                 spawnWaveEnemy(player);
-                // 3 分鐘後每次額外多刷 1 隻，營造後期怪海壓迫感
-                if (elapsedTime > 180.0f) {
+                if (elapsedTime > 120.0f) {
                     spawnWaveEnemy(player);
                 }
                 spawnTimer = currentInterval;
@@ -66,7 +67,7 @@ WaveSpawner::FrameCombatResult WaveSpawner::update(float dt, const PlayerSnapsho
         bossRemainingTime -= dt;
         if (bossRemainingTime <= 0.0f) {
             bossRemainingTime = 0.0f;
-            phase = GamePhase::GAME_OVER; // 90 秒內未擊殺 Boss 判定失敗
+            phase = GamePhase::GAME_OVER;
             return result;
         }
     }
@@ -74,11 +75,29 @@ WaveSpawner::FrameCombatResult WaveSpawner::update(float dt, const PlayerSnapsho
     updateProjectiles(dt);
     if (phase == GamePhase::VICTORY) return result;
 
-    // 2. 更新所有怪物移動與玩家碰撞傷害
+    // 2. 更新所有怪物移動、玩家碰撞傷害與 Boss 階段切換
+    int triggeredBossPhase = 0;
+    Vec2 bossCurrentPos{ screenW * 0.5f, screenH * 0.5f };
+
     for (auto& enemy : enemies) {
         if (!enemy.isAlive()) continue;
 
         result.damageToPlayer += enemy.update(dt, player);
+
+        // 偵測 Boss 血量下降進入新階段
+        if (enemy.isBoss()) {
+            int currentBossPhase = enemy.getBossPhase();
+            if (currentBossPhase > lastBossPhase) {
+                lastBossPhase = currentBossPhase;
+                triggeredBossPhase = currentBossPhase;
+                bossCurrentPos = enemy.getPos();
+            }
+        }
+    }
+
+    // 若 Boss 剛進入第二或第三階段，在周圍召喚護衛小怪
+    if (triggeredBossPhase >= 2) {
+        spawnBossMinions(bossCurrentPos, triggeredBossPhase);
     }
 
     // 移除已死亡的怪物
@@ -129,12 +148,12 @@ void WaveSpawner::draw() const {
     for (const auto& ripple : ripples) {
         float progress = 1.0f - ripple.life / 0.3f;
         float fade = std::max(0.0f, ripple.life / 0.3f);
-        al_draw_circle(ripple.pos.x, ripple.pos.y, 8.0f + 55.0f * progress,
+        al_draw_circle(ripple.pos.x, ripple.pos.y, 8.0f + (ripple.maxRadius - 8.0f) * progress,
                        al_map_rgb(static_cast<int>(255 * fade), static_cast<int>(210 * fade), 30), 3.0f);
     }
 }
 
-bool WaveSpawner::fireYellowProjectile(Vec2 origin, float targetRange) {
+bool WaveSpawner::fireYellowProjectile(Vec2 origin, float targetRange, const ProjectileUpgrade& upgrade) {
     if (phase != GamePhase::SURVIVAL && phase != GamePhase::BOSS_FIGHT) return false;
     const Enemy* target = nullptr;
     float closestSq = targetRange * targetRange;
@@ -148,7 +167,18 @@ bool WaveSpawner::fireYellowProjectile(Vec2 origin, float targetRange) {
     float dx = target->getPos().x - origin.x, dy = target->getPos().y - origin.y;
     float distance = std::sqrt(dx * dx + dy * dy);
     Vec2 direction = distance > 0.001f ? Vec2{dx / distance, dy / distance} : Vec2{1.0f, 0.0f};
-    projectiles.push_back({origin, direction, 600.0f, 0.0f});
+
+    Projectile proj;
+    proj.pos = origin;
+    proj.direction = direction;
+    proj.remaining = 650.0f;
+    proj.trailTimer = 0.0f;
+    proj.damage = 40.0f;
+    proj.pierceLeft = upgrade.pierceCount;
+    proj.splitCount = upgrade.splitCount;
+    proj.explosionRadius = upgrade.explosionRadius;
+    proj.explosionDamage = upgrade.explosionDamage;
+    projectiles.push_back(std::move(proj));
     return true;
 }
 
@@ -163,13 +193,21 @@ void WaveSpawner::updateProjectiles(float dt) {
     for (auto& ripple : ripples) ripple.life -= dt;
     ripples.erase(std::remove_if(ripples.begin(), ripples.end(), [](const Ripple& r) { return r.life <= 0.0f; }), ripples.end());
 
+    std::vector<Projectile> spawnedSplits;
+
     for (auto& projectile : projectiles) {
         float step = std::min(speed * dt, projectile.remaining);
         float earliest = step + 1.0f;
         Enemy* hit = nullptr;
+
         // Sweep the complete movement segment to avoid tunnelling through enemies.
         for (auto& enemy : enemies) {
             if (!enemy.isAlive()) continue;
+            // 若已穿透過此敵人則跳過
+            if (std::find(projectile.hitHistory.begin(), projectile.hitHistory.end(), &enemy) != projectile.hitHistory.end()) {
+                continue;
+            }
+
             float dx = enemy.getPos().x - projectile.pos.x, dy = enemy.getPos().y - projectile.pos.y;
             float along = dx * projectile.direction.x + dy * projectile.direction.y;
             float radius = enemy.getCollider().radius + projectileRadius;
@@ -181,27 +219,79 @@ void WaveSpawner::updateProjectiles(float dt) {
             entry = std::max(0.0f, entry);
             if (entry < earliest) { earliest = entry; hit = &enemy; }
         }
+
         float distance = hit ? earliest : step;
         projectile.pos.x += projectile.direction.x * distance;
         projectile.pos.y += projectile.direction.y * distance;
         projectile.remaining -= distance;
         projectile.trailTimer -= dt;
+
         if (projectile.trailTimer <= 0.0f) {
             Vec2 side{-projectile.direction.y, projectile.direction.x};
             particles.push_back({projectile.pos, {side.x * 45.0f, side.y * 45.0f}, 0.3f});
             particles.push_back({projectile.pos, {-side.x * 45.0f, -side.y * 45.0f}, 0.3f});
             projectile.trailTimer = 0.05f;
         }
+
         if (hit) {
-            ripples.push_back({projectile.pos, 0.3f});
-            if (hit->takeDamage(40.0f)) onEnemyKilled(*hit);
-            projectile.remaining = 0.0f;
+            projectile.hitHistory.push_back(hit);
+            float rippleRadius = (projectile.explosionRadius > 0.0f) ? projectile.explosionRadius : 63.0f;
+            ripples.push_back({projectile.pos, 0.3f, rippleRadius});
+
+            if (hit->takeDamage(projectile.damage)) {
+                onEnemyKilled(*hit);
+            }
+
+            // 效果 A：命中範圍爆炸（AOE）
+            if (projectile.explosionRadius > 0.0f) {
+                CircleCollider boom{projectile.pos, projectile.explosionRadius};
+                for (auto& other : enemies) {
+                    if (!other.isAlive() || &other == hit) continue;
+                    if (other.getCollider().overlaps(boom)) {
+                        if (other.takeDamage(projectile.explosionDamage)) {
+                            onEnemyKilled(other);
+                        }
+                    }
+                }
+            }
+
+            // 效果 B：命中後分裂出小彈（僅首次命中觸發）
+            if (projectile.splitCount > 0) {
+                float baseAngle = std::atan2(projectile.direction.y, projectile.direction.x);
+                for (int i = 0; i < projectile.splitCount; ++i) {
+                    float spread = (i % 2 == 0 ? 1.0f : -1.0f) * (0.48f + (i / 2) * 0.25f);
+                    float newAngle = baseAngle + spread;
+                    Projectile splitProj;
+                    splitProj.pos = projectile.pos;
+                    splitProj.direction = {std::cos(newAngle), std::sin(newAngle)};
+                    splitProj.remaining = 360.0f;
+                    splitProj.trailTimer = 0.0f;
+                    splitProj.damage = projectile.damage * 0.6f;
+                    splitProj.hitHistory.push_back(hit);
+                    spawnedSplits.push_back(std::move(splitProj));
+                }
+                projectile.splitCount = 0;
+            }
+
+            // 效果 C：穿透判定
+            if (projectile.pierceLeft > 0) {
+                --projectile.pierceLeft;
+            } else {
+                projectile.remaining = 0.0f;
+            }
         }
+
         if (projectile.pos.x < -projectileRadius || projectile.pos.x > screenW + projectileRadius ||
             projectile.pos.y < -projectileRadius || projectile.pos.y > screenH + projectileRadius)
             projectile.remaining = 0.0f;
     }
+
     projectiles.erase(std::remove_if(projectiles.begin(), projectiles.end(), [](const Projectile& p) { return p.remaining <= 0.0f; }), projectiles.end());
+
+    // 將本幀分裂出來的子彈加入清單
+    for (auto& s : spawnedSplits) {
+        projectiles.push_back(std::move(s));
+    }
 }
 
 int WaveSpawner::damageEnemiesInSector(Vec2 origin, float radius, float damage, Vec2* outDirection) {
@@ -287,18 +377,19 @@ void WaveSpawner::spawnWaveEnemy(const PlayerSnapshot& player) {
     int roll = std::rand() % 100;
     EnemyType chosenType = EnemyType::NORMAL;
 
-    if (elapsedTime < 60.0f) {
-        // 第 1 分鐘：85% 一般怪、15% 快速怪
-        chosenType = (roll < 85) ? EnemyType::NORMAL : EnemyType::FAST;
-    } else if (elapsedTime < 180.0f) {
-        // 第 2~3 分鐘：55% 一般怪、30% 快速怪、15% 坦克怪
-        if (roll < 55) chosenType = EnemyType::NORMAL;
-        else if (roll < 85) chosenType = EnemyType::FAST;
-        else chosenType = EnemyType::TANK;
-    } else {
-        // 第 4~5 分鐘：40% 一般怪、35% 快速怪、25% 坦克怪
-        if (roll < 40) chosenType = EnemyType::NORMAL;
+    if (elapsedTime < 25.0f) {
+        // 開局前 25 秒：80% 一般怪、20% 快速怪
+        chosenType = (roll < 80) ? EnemyType::NORMAL : EnemyType::FAST;
+    } else if (elapsedTime < 75.0f) {
+        // 25s ~ 75s：加入衝刺怪（CHARGER）展示預警線與衝刺狀態機
+        if (roll < 50) chosenType = EnemyType::NORMAL;
         else if (roll < 75) chosenType = EnemyType::FAST;
+        else chosenType = EnemyType::CHARGER;
+    } else {
+        // 75s 後：四種怪物混合進攻（一般 35%、快速 25%、衝刺 25%、坦克 15%）
+        if (roll < 35) chosenType = EnemyType::NORMAL;
+        else if (roll < 60) chosenType = EnemyType::FAST;
+        else if (roll < 85) chosenType = EnemyType::CHARGER;
         else chosenType = EnemyType::TANK;
     }
 
@@ -306,12 +397,33 @@ void WaveSpawner::spawnWaveEnemy(const PlayerSnapshot& player) {
 }
 
 void WaveSpawner::spawnBoss(const PlayerSnapshot& player) {
-    // 讓 Boss 出現在玩家上方一段距離，給予反應時間
     Vec2 bossPos{ screenW * 0.5f, 90.0f };
     if (player.pos.y < 200.0f) {
         bossPos.y = screenH - 90.0f;
     }
     enemies.emplace_back(EnemyType::BOSS, bossPos, 1.0f);
+}
+
+void WaveSpawner::spawnBossMinions(Vec2 bossPos, int bossPhase) {
+    int count = (bossPhase == 2) ? 4 : 5;
+    for (int i = 0; i < count; ++i) {
+        float angle = (6.28318f / count) * i;
+        Vec2 offset{
+            std::clamp(bossPos.x + std::cos(angle) * 85.0f, 30.0f, screenW - 30.0f),
+            std::clamp(bossPos.y + std::sin(angle) * 85.0f, 30.0f, screenH - 30.0f)
+        };
+
+        EnemyType minionType = EnemyType::CHARGER;
+        if (bossPhase == 2) {
+            minionType = (i % 2 == 0) ? EnemyType::CHARGER : EnemyType::FAST;
+        } else {
+            minionType = (i < 2) ? EnemyType::TANK : EnemyType::CHARGER;
+        }
+        enemies.emplace_back(minionType, offset, 1.0f);
+    }
+
+    // 召喚時產生擴散波紋視覺提示
+    ripples.push_back({bossPos, 0.3f, 140.0f});
 }
 
 void WaveSpawner::onEnemyKilled(const Enemy& enemy) {
@@ -322,10 +434,8 @@ void WaveSpawner::onEnemyKilled(const Enemy& enemy) {
         return;
     }
 
-    // 必定掉落經驗值結晶
     drops.emplace_back(DropType::EXP_GEM, enemy.getPos(), enemy.getExpReward());
 
-    // 5% 機率額外掉落補血包（回 20 點血）
     if ((std::rand() % 100) < 5) {
         Vec2 offsetPos{ enemy.getPos().x + 10.0f, enemy.getPos().y + 10.0f };
         drops.emplace_back(DropType::HEAL_PACK, offsetPos, 20);
@@ -333,14 +443,14 @@ void WaveSpawner::onEnemyKilled(const Enemy& enemy) {
 }
 
 Vec2 WaveSpawner::getRandomOffscreenPos(const PlayerSnapshot& player) const {
-    (void)player; // 保留參數以便未來改為「以玩家為中心的大地圖鏡頭」座標系
+    (void)player;
     int side = std::rand() % 4;
     float margin = 35.0f;
 
     switch (side) {
-        case 0: return { static_cast<float>(std::rand() % static_cast<int>(screenW)), -margin };           // 上方
-        case 1: return { static_cast<float>(std::rand() % static_cast<int>(screenW)), screenH + margin }; // 下方
-        case 2: return { -margin, static_cast<float>(std::rand() % static_cast<int>(screenH)) };           // 左側
-        default: return { screenW + margin, static_cast<float>(std::rand() % static_cast<int>(screenH)) }; // 右側
+        case 0: return { static_cast<float>(std::rand() % static_cast<int>(screenW)), -margin };
+        case 1: return { static_cast<float>(std::rand() % static_cast<int>(screenW)), screenH + margin };
+        case 2: return { -margin, static_cast<float>(std::rand() % static_cast<int>(screenH)) };
+        default: return { screenW + margin, static_cast<float>(std::rand() % static_cast<int>(screenH)) };
     }
 }
