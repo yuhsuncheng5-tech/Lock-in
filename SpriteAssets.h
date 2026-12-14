@@ -5,80 +5,63 @@
 #include <cmath>
 #include <cstdio>
 
-// Temporary artwork from the user's local course template. Each image is loaded once.
+// CC0 sprites are loaded once and shared by all instances.
 struct SpriteAssets {
-    static constexpr int types = 4, directions = 4, frames = 4;
-    std::array<std::array<std::array<ALLEGRO_BITMAP*, frames>, directions>, types> images{};
-    // Slime sheets contain 64x64 frames in four direction rows.
+    static constexpr int types = 3, directions = 4, frames = 4;
     enum SlimeAction { WALK, HURT, ATTACK, IDLE, SLIME_ACTION_COUNT };
-    std::array<ALLEGRO_BITMAP*, SLIME_ACTION_COUNT> slime{};
-    ALLEGRO_BITMAP* heroIdle = nullptr;
-    ALLEGRO_BITMAP* heroRun = nullptr;
+    std::array<std::array<std::array<ALLEGRO_BITMAP*, frames>, directions>, types> images{};
+    ALLEGRO_BITMAP* slime = nullptr;
 
     void load() {
-        const char* names[] = {"WolfKnight", "Wolf", "CaveMan", "DemonNinja"};
-        const char* dirs[] = {"DOWN", "UP", "LEFT", "RIGHT"};
+        const char* names[] = {"Hero", "Skeleton", "Monster"};
+        // Left uses a horizontally flipped right-facing frame.
+        const char* dirs[] = {"down", "up", "right", "right"};
         for (int t = 0; t < types; ++t) for (int d = 0; d < directions; ++d) for (int f = 0; f < frames; ++f) {
             char path[256];
-            std::snprintf(path, sizeof(path), "CSI2P2-Final-Project-Template/assets/image/monster/%s/%s_%d.png", names[t], dirs[d], f);
+            std::snprintf(path, sizeof(path), "assets/cc0/%s/idle_%s (%d).png", names[t], dirs[d], f + 1);
             images[t][d][f] = al_load_bitmap(path);
         }
-        const char* actions[] = {"Walk", "Hurt", "Attack", "Idle"};
-        for (int a = 0; a < SLIME_ACTION_COUNT; ++a) {
-            char path[256];
-            std::snprintf(path, sizeof(path), "assets/third_party/craftpix_slimes/PNG/Slime1/With_shadow/Slime1_%s_with_shadow.png", actions[a]);
-            slime[a] = al_load_bitmap(path);
-        }
-        heroIdle = al_load_bitmap("assets/third_party/craftpix_cyberpunk/1 Biker/Biker_idle.png");
-        heroRun = al_load_bitmap("assets/third_party/craftpix_cyberpunk/1 Biker/Biker_run.png");
+        slime = al_load_bitmap("assets/cc0/slime.png");
     }
     void clear() {
-        if (heroIdle) al_destroy_bitmap(heroIdle);
-        if (heroRun) al_destroy_bitmap(heroRun);
-        heroIdle = heroRun = nullptr;
-        for (auto& image : slime) { if (image) al_destroy_bitmap(image); image = nullptr; }
+        if (slime) al_destroy_bitmap(slime);
+        slime = nullptr;
         for (auto& type : images) for (auto& direction : type) for (auto& image : direction) {
             if (image) al_destroy_bitmap(image);
             image = nullptr;
         }
     }
-    bool drawHero(float time, float x, float y, float size, bool moving, bool faceLeft) const {
-        ALLEGRO_BITMAP* sheet = moving ? heroRun : heroIdle;
-        if (!sheet || al_get_bitmap_height(sheet) != 48 || al_get_bitmap_width(sheet) % 48 != 0) return false;
-        int count = al_get_bitmap_width(sheet) / 48;
-        int frame = static_cast<int>(time * (moving ? 8.0f : 5.0f)) % count;
-        // The artwork sits left and below the centre of its 48x48 transparent cell.
-        // Use a stable body anchor across frames to avoid animation jitter.
-        constexpr float bodyAnchorX = 15.0f, bodyAnchorY = 31.0f;
-        const float scale = size / 48.0f;
-        const float anchorX = faceLeft ? 48.0f - bodyAnchorX : bodyAnchorX;
-        al_draw_scaled_bitmap(sheet, frame * 48, 0, 48, 48, x - anchorX * scale, y - bodyAnchorY * scale,
-                              size, size, faceLeft ? ALLEGRO_FLIP_HORIZONTAL : 0);
-        return true;
+    bool drawHero(float time, float x, float y, float size, bool moving, int facing) const {
+        return drawAsset(0, facing, time, x, y, size, moving);
     }
     bool drawSlime(SlimeAction action, int direction, int frame, float x, float y, float size) const {
-        ALLEGRO_BITMAP* sheet = slime[action];
-        if (!sheet || al_get_bitmap_height(sheet) != 256 || al_get_bitmap_width(sheet) % 64 != 0) return false;
-        int count = al_get_bitmap_width(sheet) / 64;
-        if (direction < 0 || direction >= directions || frame < 0) return false;
-        frame %= count;
-        al_draw_scaled_bitmap(sheet, frame * 64, direction * 64, 64, 64,
-                              x - size * 0.5f, y - size * 0.5f, size, size, 0);
+        if (!slime || al_get_bitmap_width(slime) != 64 || al_get_bitmap_height(slime) != 128 || direction < 0 || direction >= 4) return false;
+        // The CC0 pack has two movement frames per direction, but no separate attack/hurt sheets.
+        const int rowMap[] = {0, 2, 1, 3};
+        int selected = (frame / 2) % 2;
+        ALLEGRO_COLOR tint = action == HURT ? al_map_rgb(255, 140, 140) : al_map_rgb(255, 255, 255);
+        al_draw_tinted_scaled_bitmap(slime, tint, selected * 32, rowMap[direction] * 32, 32, 32,
+                                     x - size * 0.5f, y - size * 0.5f, size, size, 0);
         return true;
     }
     bool draw(int type, int dir, float time, float x, float y, float size, bool moving) const {
-        int frame = moving ? static_cast<int>(time * 8.0f) % frames : 0;
-        ALLEGRO_BITMAP* image = images[type][dir][frame];
+        // Existing enemy type mapping: wolf -> skeleton; knight/caveman/boss -> monster.
+        int assetType = type == 1 ? 1 : 2;
+        return drawAsset(assetType, dir, time, x, y, size, moving);
+    }
+    bool drawAsset(int assetType, int dir, float time, float x, float y, float size, bool moving) const {
+        if (dir < 0 || dir >= directions) return false;
+        int frame = static_cast<int>(time * (moving ? 8.0f : 5.0f)) % frames;
+        ALLEGRO_BITMAP* image = images[assetType][dir][frame];
         if (!image) return false;
-        float w = static_cast<float>(al_get_bitmap_width(image));
-        float h = static_cast<float>(al_get_bitmap_height(image));
-        al_draw_scaled_bitmap(image, 0, 0, w, h, x - size * 0.5f, y - size * 0.5f, size, size, 0);
+        float w = static_cast<float>(al_get_bitmap_width(image)), h = static_cast<float>(al_get_bitmap_height(image));
+        al_draw_scaled_bitmap(image, 0, 0, w, h, x - size * 0.5f, y - size * 0.5f,
+                              size, size, dir == 2 ? ALLEGRO_FLIP_HORIZONTAL : 0);
         return true;
     }
 };
 
 inline SpriteAssets spriteAssets;
-
 inline int spriteDirection(float dx, float dy, int previous) {
     if (std::abs(dx) < 0.001f && std::abs(dy) < 0.001f) return previous;
     if (std::abs(dx) > std::abs(dy)) return dx < 0 ? 2 : 3;

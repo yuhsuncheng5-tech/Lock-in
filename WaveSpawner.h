@@ -32,6 +32,7 @@ public:
 
     // 繪製所有掉落物與怪物（包含縮圈邊界）
     void draw() const;
+    void drawColliders() const;
 
     // --- 供隊友武器系統呼叫的攻擊介面 ---
     int damageEnemiesInCircle(Vec2 center, float radius, float damage);

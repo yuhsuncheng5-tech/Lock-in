@@ -178,6 +178,13 @@ void WaveSpawner::draw() const {
     }
 }
 
+void WaveSpawner::drawColliders() const {
+    for (const auto& enemy : enemies) if (enemy.isAlive()) {
+        CircleCollider c = enemy.getCollider();
+        al_draw_circle(c.center.x, c.center.y, c.radius, al_map_rgb(255, 90, 220), 1.5f);
+    }
+}
+
 bool WaveSpawner::fireYellowProjectile(Vec2 origin, float targetRange, const ProjectileUpgrade& upgrade) {
     if (phase != GamePhase::SURVIVAL && phase != GamePhase::BOSS_FIGHT) return false;
     const Enemy* target = nullptr;

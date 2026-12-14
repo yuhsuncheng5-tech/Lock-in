@@ -10,6 +10,7 @@
 #include "CombatInterface.h"
 #include "WaveSpawner.h"
 #include "SpriteAssets.h"
+#include "GameUI.h"
 
 int main() {
     std::srand(static_cast<unsigned int>(std::time(nullptr)));
@@ -57,7 +58,7 @@ int main() {
     // --- 模擬玩家數值（之後可替換為隊友寫的 Player 類別） ---
     PlayerSnapshot player;
     float playerAnimationTime = 0.0f;
-    bool playerFaceLeft = false;
+    int playerFacing = 0;
     bool playerMoving = false;
     float playerHp = 100.0f;
     float playerMaxHp = 100.0f;
@@ -85,10 +86,15 @@ int main() {
     int effectType = 0, greenLevel = 0, pendingUpgrades = 0;
 
     WaveSpawner spawner(WORLD_W, WORLD_H);
+    GameUI ui;
+    if (ui.preferredFullscreen && !al_set_display_flag(display, ALLEGRO_FULLSCREEN_WINDOW, true)) {
+        std::fprintf(stderr, "Could not restore fullscreen setting.\n");
+        ui.preferredFullscreen = false;
+    }
 
     auto resetGame = [&]() {
         player.pos = { WORLD_W * 0.5f, WORLD_H * 0.5f };
-        playerAnimationTime = 0.0f; playerMoving = false; playerFaceLeft = false;
+        playerAnimationTime = 0.0f; playerMoving = false; playerFacing = 0;
         player.radius = 18.0f;
         player.isAlive = true;
         playerHp = playerMaxHp = 100.0f;
@@ -136,6 +142,25 @@ int main() {
         --pendingUpgrades;
     };
 
+    auto applyUiAction = [&](UiAction action) {
+        if (action == UiAction::START || action == UiAction::RESTART) {
+            resetGame(); ui.resetRun(); ui.setScreen(Screen::PLAYING);
+            std::fill(std::begin(keys), std::end(keys), false);
+        } else if (action == UiAction::RESUME) {
+            ui.setScreen(Screen::PLAYING);
+            std::fill(std::begin(keys), std::end(keys), false);
+        } else if (action == UiAction::MENU) {
+            ui.setScreen(Screen::MENU);
+            std::fill(std::begin(keys), std::end(keys), false);
+        } else if (action == UiAction::EXIT) running = false;
+        else if (action == UiAction::COLLIDERS) { ui.showColliders = !ui.showColliders; ui.saveSettings(); }
+        else if (action == UiAction::FULLSCREEN) {
+            bool active = (al_get_display_flags(display) & ALLEGRO_FULLSCREEN_WINDOW) != 0;
+            if (!al_set_display_flag(display, ALLEGRO_FULLSCREEN_WINDOW, !active)) std::fprintf(stderr, "Could not toggle fullscreen.\n");
+            else { ui.preferredFullscreen = !active; ui.saveSettings(); }
+        }
+    };
+
     al_start_timer(timer);
 
     while (running) {
@@ -156,24 +181,35 @@ int main() {
                 bool fullscreen = (al_get_display_flags(display) & ALLEGRO_FULLSCREEN_WINDOW) != 0;
                 if (!al_set_display_flag(display, ALLEGRO_FULLSCREEN_WINDOW, !fullscreen))
                     std::fprintf(stderr, "Could not toggle fullscreen.\n");
+                else { ui.preferredFullscreen = !fullscreen; ui.saveSettings(); }
                 redraw = true;
             }
-            if (ev.keyboard.keycode == ALLEGRO_KEY_ESCAPE) running = false;
-            if (ev.keyboard.keycode == ALLEGRO_KEY_R) {
+            if (!wasDown && ev.keyboard.keycode == ALLEGRO_KEY_ESCAPE) {
+                if (ui.screen == Screen::PLAYING) { ui.setScreen(Screen::PAUSED); std::fill(std::begin(keys), std::end(keys), false); }
+                else if (ui.screen == Screen::PAUSED) applyUiAction(UiAction::RESUME);
+                else if (ui.screen == Screen::SETTINGS || ui.screen == Screen::CREDITS) ui.setScreen(Screen::MENU);
+                redraw = true;
+            } else if (!wasDown && ui.screen != Screen::PLAYING && !(ev.keyboard.modifiers & ALLEGRO_KEYMOD_ALT)) {
+                applyUiAction(ui.key(ev.keyboard.keycode));
+                redraw = true;
+            }
+            if (ui.screen == Screen::PLAYING && ev.keyboard.keycode == ALLEGRO_KEY_R) {
                 resetGame();
+                ui.resetRun();
                 std::fill(std::begin(keys), std::end(keys), false);
                 keys[ALLEGRO_KEY_R] = true;
             }
-            if (!wasDown && pendingUpgrades > 0) {
+            if (ui.screen == Screen::PLAYING && !wasDown && pendingUpgrades > 0) {
                 if (ev.keyboard.keycode >= ALLEGRO_KEY_1 && ev.keyboard.keycode <= ALLEGRO_KEY_3)
                     chooseUpgrade(ev.keyboard.keycode - ALLEGRO_KEY_1);
-            } else if (!wasDown && ev.keyboard.keycode == ALLEGRO_KEY_SPACE && strongCooldown <= 0.0f && missTimer <= 0.0f &&
+            } else if (ui.screen == Screen::PLAYING && !wasDown && ev.keyboard.keycode == ALLEGRO_KEY_SPACE && strongCooldown <= 0.0f && missTimer <= 0.0f &&
                        (spawner.getPhase() == GamePhase::SURVIVAL || spawner.getPhase() == GamePhase::BOSS_FIGHT)) {
                 float ringRadius = ringOuter - (ringOuter - ringInner) * ringTime / ringPeriod;
                 float greenTolerance = 6.0f * (1.0f + greenLevel * 0.1f);
                 float ringError = std::abs(ringRadius - ringTarget);
                 if (ringError <= greenTolerance) {
                     spawner.damageEnemiesInCircle(player.pos, 150.0f, 80.0f);
+                    ++ui.perfectHits;
                     effectType = 1; effectTimer = 0.35f; strongCooldown = strongCooldownDuration;
                     ringTime = 0.0f;
                 } else if (ringError <= 22.0f) {
@@ -189,26 +225,30 @@ int main() {
                 }
             }
             // 測試快捷鍵：按 B 立即開始 Boss 戰，保留現有敵人。
-            if (ev.keyboard.keycode == ALLEGRO_KEY_B && pendingUpgrades == 0 && spawner.getPhase() == GamePhase::SURVIVAL) {
+            if (ui.screen == Screen::PLAYING && ev.keyboard.keycode == ALLEGRO_KEY_B && pendingUpgrades == 0 && spawner.getPhase() == GamePhase::SURVIVAL) {
                 spawner.startBossFight(player);
             }
         } else if (ev.type == ALLEGRO_EVENT_KEY_UP) {
             keys[ev.keyboard.keycode] = false;
-        } else if (ev.type == ALLEGRO_EVENT_MOUSE_BUTTON_DOWN && ev.mouse.button == 1 && pendingUpgrades > 0) {
+        } else if (ev.type == ALLEGRO_EVENT_MOUSE_AXES || ev.type == ALLEGRO_EVENT_MOUSE_BUTTON_DOWN) {
             auto view = viewport();
             if (view[0] > 0) {
                 float x = (ev.mouse.x - view[1]) / view[0];
                 float y = (ev.mouse.y - view[2]) / view[0];
-                if (y >= 280 && y <= 420 && x >= 125 && x < 905) {
+                ui.mouse(x, y);
+                if (ev.type == ALLEGRO_EVENT_MOUSE_BUTTON_DOWN && ev.mouse.button == 1 && ui.screen != Screen::PLAYING) {
+                    applyUiAction(ui.click(x, y));
+                } else if (ev.type == ALLEGRO_EVENT_MOUSE_BUTTON_DOWN && ev.mouse.button == 1 && ui.screen == Screen::PLAYING && pendingUpgrades > 0 && y >= 280 && y <= 420 && x >= 125 && x < 905) {
                     int choice = static_cast<int>((x - 125) / 260);
                     if (x - (125 + choice * 260) < 240) chooseUpgrade(choice);
                 }
             }
         } else if (ev.type == ALLEGRO_EVENT_TIMER) {
             float dt = 1.0f / FPS;
+            ui.update(dt);
             GamePhase phase = spawner.getPhase();
 
-            if (pendingUpgrades == 0 && (phase == GamePhase::SURVIVAL || phase == GamePhase::BOSS_FIGHT)) {
+            if (ui.screen == Screen::PLAYING && pendingUpgrades == 0 && (phase == GamePhase::SURVIVAL || phase == GamePhase::BOSS_FIGHT)) {
                 bool coolingDown = strongCooldown > 0.0f;
                 strongCooldown = std::max(0.0f, strongCooldown - dt);
                 effectTimer = std::max(0.0f, effectTimer - dt);
@@ -225,7 +265,7 @@ int main() {
 
                 playerMoving = moveX != 0.0f || moveY != 0.0f;
                 playerAnimationTime += dt;
-                if (moveX != 0.0f) playerFaceLeft = moveX < 0.0f;
+                if (playerMoving) playerFacing = spriteDirection(moveX, moveY, playerFacing);
                 if (moveX != 0.0f || moveY != 0.0f) {
                     float len = std::sqrt(moveX * moveX + moveY * moveY);
                     player.pos.x += (moveX / len) * playerSpeed * dt;
@@ -276,6 +316,13 @@ int main() {
                         ++pendingUpgrades;
                     }
                 }
+                ui.capture(dt, player.pos, spawner.getEnemies());
+            }
+
+            if (ui.screen == Screen::PLAYING && spawner.getPhase() == GamePhase::VICTORY) ui.setScreen(Screen::VICTORY);
+            else if (ui.screen == Screen::PLAYING && spawner.getPhase() == GamePhase::GAME_OVER) {
+                ui.bossTimeout = player.isAlive && spawner.getBossRemainingTime() <= 0.0f;
+                ui.setScreen(Screen::DEFEAT);
             }
 
             redraw = true;
@@ -326,11 +373,15 @@ int main() {
 
             // 畫出掉落物與怪物
             spawner.draw();
+            if (ui.showColliders) {
+                spawner.drawColliders();
+                al_draw_circle(player.pos.x, player.pos.y, player.radius, al_map_rgb(255, 90, 220), 1.5f);
+            }
 
             // 畫出玩家（固定在畫面正中央）
             if (player.isAlive) {
                 al_draw_circle(player.pos.x, player.pos.y, player.radius + 5.0f, al_map_rgb(70, 220, 160), 2.0f);
-                if (!spriteAssets.drawHero(playerAnimationTime, player.pos.x, player.pos.y, 64.0f, playerMoving, playerFaceLeft)) {
+                if (!spriteAssets.drawHero(playerAnimationTime, player.pos.x, player.pos.y, 64.0f, playerMoving, playerFacing)) {
                     al_draw_filled_circle(player.pos.x, player.pos.y, player.radius, al_map_rgb(70, 220, 160));
                     al_draw_circle(player.pos.x, player.pos.y, player.radius, al_map_rgb(255, 255, 255), 2.0f);
                 }
@@ -398,6 +449,8 @@ int main() {
                     al_draw_text(font, al_map_rgb(255, 255, 255), x + 120, 350, ALLEGRO_ALIGN_CENTRE, names[i]);
                 }
             }
+
+            ui.draw(font, spawner.getKillCount(), level, (al_get_display_flags(display) & ALLEGRO_FULLSCREEN_WINDOW) != 0);
 
             al_flip_display();
         }

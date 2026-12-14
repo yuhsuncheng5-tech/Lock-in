@@ -53,12 +53,12 @@ private:
     std::uint64_t id = nextId++;
     EnemyType type;
     Vec2 pos;
-    float radius;
-    float speed;
-    float hp;
-    float maxHp;
-    float contactDamage;
-    int expReward;
+    float radius = 0.0f;
+    float speed = 0.0f;
+    float hp = 0.0f;
+    float maxHp = 0.0f;
+    float contactDamage = 0.0f;
+    int expReward = 0;
 
     float hitFlashTimer = 0.0f; // 受擊閃白計時器
     float skillCooldown = 0.0f; // 特殊技能（衝刺／震地）冷卻計時器
