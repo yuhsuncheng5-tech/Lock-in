@@ -30,7 +30,7 @@ public:
     };
     FrameCombatResult update(float dt, const PlayerSnapshot& player, float magnetRadius = 110.0f);
 
-    // 繪製所有掉落物與怪物
+    // 繪製所有掉落物與怪物（包含縮圈邊界）
     void draw() const;
 
     // --- 供隊友武器系統呼叫的攻擊介面 ---
@@ -49,6 +49,7 @@ public:
     float getBossRemainingTime() const { return bossRemainingTime; }
     int getKillCount() const { return killCount; }
     const std::vector<Enemy>& getEnemies() const { return enemies; }
+    bool isArenaShrinking() const { return arenaShrinking; }
 
     // 允許外部通知玩家已死亡
     void notifyPlayerDied() { phase = GamePhase::GAME_OVER; }
@@ -71,6 +72,12 @@ private:
     int killCount = 0;
     int lastBossPhase = 1;            // 追蹤 Boss 階段變化以觸發召喚小怪
 
+    // Boss 血量剩最後 1/3 時的縮圈狀態
+    bool arenaShrinking = false;
+    Vec2 arenaCenter{ 1200.0f, 1200.0f };
+    float arenaRadius = 1100.0f;
+    float minArenaRadius = 340.0f;
+
     std::vector<Enemy> enemies;
     std::vector<DropItem> drops;
 
@@ -84,7 +91,7 @@ private:
         int splitCount = 0;
         float explosionRadius = 0.0f;
         float explosionDamage = 25.0f;
-        std::vector<const Enemy*> hitHistory; // 避免同一顆穿透子彈在連續幀重複擊中同一隻怪
+        std::vector<const Enemy*> hitHistory;
     };
     struct Particle { Vec2 pos; Vec2 velocity; float life; };
     struct Ripple { Vec2 pos; float life; float maxRadius = 63.0f; };

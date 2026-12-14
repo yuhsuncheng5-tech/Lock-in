@@ -149,9 +149,9 @@ float Enemy::update(float dt, const PlayerSnapshot& player) {
         pos.x += actionDirection.x * dashSpd * dt;
         pos.y += actionDirection.y * dashSpd * dt;
 
-        // 限制在畫面邊界內
-        pos.x = std::clamp(pos.x, radius, 1024.0f - radius);
-        pos.y = std::clamp(pos.y, radius, 720.0f - radius);
+
+        pos.x = std::clamp(pos.x, radius, 2400.0f - radius);
+        pos.y = std::clamp(pos.y, radius, 2400.0f - radius);
 
         float dmg = 0.0f;
         if (!hasHitThisAction && getCollider().overlaps({player.pos, player.radius})) {

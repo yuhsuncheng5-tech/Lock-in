@@ -16,6 +16,8 @@ int main() {
 
     const float SCREEN_W = 1024.0f;
     const float SCREEN_H = 720.0f;
+    const float WORLD_W  = 2400.0f;
+    const float WORLD_H  = 2400.0f;
     const float FPS = 60.0f;
 
     if (!al_init()) return -1;
@@ -82,10 +84,10 @@ int main() {
     float effectTimer = 0.0f, magnetRadius = 110.0f;
     int effectType = 0, greenLevel = 0, pendingUpgrades = 0;
 
-    WaveSpawner spawner(SCREEN_W, SCREEN_H);
+    WaveSpawner spawner(WORLD_W, WORLD_H);
 
     auto resetGame = [&]() {
-        player.pos = { SCREEN_W * 0.5f, SCREEN_H * 0.5f };
+        player.pos = { WORLD_W * 0.5f, WORLD_H * 0.5f };
         playerAnimationTime = 0.0f; playerMoving = false; playerFaceLeft = false;
         player.radius = 18.0f;
         player.isAlive = true;
@@ -122,8 +124,12 @@ int main() {
     auto chooseUpgrade = [&](int choice) {
         if (pendingUpgrades <= 0) return;
         if (choice == 0) {
-            if (greenLevel >= 3) return;
-            ++greenLevel;
+            if (greenLevel >= 3) {
+                // 滿級後改為回復 25 HP，避免選單卡死
+                playerHp = std::min(playerMaxHp, playerHp + 25.0f);
+            } else {
+                ++greenLevel;
+            }
         } else if (choice == 1) playerSpeed *= 1.15f;
         else if (choice == 2) magnetRadius *= 1.40f;
         else return;
@@ -179,6 +185,7 @@ int main() {
                     }
                 } else {
                     missTimer = 0.5f; effectType = 3; effectTimer = 0.5f;
+                    ringTime = 0.0f;
                 }
             }
             // 測試快捷鍵：按 B 立即開始 Boss 戰，保留現有敵人。
@@ -209,7 +216,7 @@ int main() {
                 else if (!coolingDown) {
                     ringTime = std::fmod(ringTime + dt, ringPeriod);
                 }
-                // 1. 玩家移動（WASD / 方向鍵）
+                // 1. 玩家移動（WASD / 方向鍵）— 活動範圍擴大至大地圖 WORLD_W x WORLD_H
                 float moveX = 0.0f, moveY = 0.0f;
                 if (keys[ALLEGRO_KEY_W] || keys[ALLEGRO_KEY_UP])    moveY -= 1.0f;
                 if (keys[ALLEGRO_KEY_S] || keys[ALLEGRO_KEY_DOWN])  moveY += 1.0f;
@@ -223,8 +230,8 @@ int main() {
                     float len = std::sqrt(moveX * moveX + moveY * moveY);
                     player.pos.x += (moveX / len) * playerSpeed * dt;
                     player.pos.y += (moveY / len) * playerSpeed * dt;
-                    player.pos.x = std::clamp(player.pos.x, player.radius, SCREEN_W - player.radius);
-                    player.pos.y = std::clamp(player.pos.y, player.radius, SCREEN_H - player.radius);
+                    player.pos.x = std::clamp(player.pos.x, player.radius, WORLD_W - player.radius);
+                    player.pos.y = std::clamp(player.pos.y, player.radius, WORLD_H - player.radius);
                 }
 
                 // 2. 自動攻擊最近敵人
@@ -279,12 +286,40 @@ int main() {
             ALLEGRO_TRANSFORM transform;
             al_identity_transform(&transform);
             al_use_transform(&transform);
-            al_clear_to_color(al_map_rgb(0, 0, 0));
+            al_clear_to_color(al_map_rgb(10, 12, 16));
+
             auto view = viewport();
+            // 計算攝影機偏移：讓 player.pos 永遠位於螢幕正中央 (SCREEN_W/2, SCREEN_H/2)
+            float camX = player.pos.x - SCREEN_W * 0.5f;
+            float camY = player.pos.y - SCREEN_H * 0.5f;
+
+            // === 階段 1：套用「鏡頭跟隨」轉換，繪製會隨移動而滾動的世界地圖與物件 ===
+            al_identity_transform(&transform);
+            al_translate_transform(&transform, -camX, -camY);
             al_scale_transform(&transform, view[0], view[0]);
             al_translate_transform(&transform, view[1], view[2]);
             al_use_transform(&transform);
-            al_draw_filled_rectangle(0, 0, SCREEN_W, SCREEN_H, al_map_rgb(22, 26, 36));
+
+            // 競技場地板底色
+            al_draw_filled_rectangle(0, 0, WORLD_W, WORLD_H, al_map_rgb(22, 26, 36));
+
+            // 繪製地板網格線（每 80px 一格，讓玩家移動時清楚看到地圖在動）
+            const float gridStep = 80.0f;
+            float startX = std::max(0.0f, std::floor(camX / gridStep) * gridStep);
+            float endX   = std::min(WORLD_W, camX + SCREEN_W + gridStep);
+            float startY = std::max(0.0f, std::floor(camY / gridStep) * gridStep);
+            float endY   = std::min(WORLD_H, camY + SCREEN_H + gridStep);
+
+            ALLEGRO_COLOR gridColor = al_map_rgb(32, 38, 52);
+            for (float gx = startX; gx <= endX; gx += gridStep) {
+                al_draw_line(gx, startY, gx, endY, gridColor, 1.0f);
+            }
+            for (float gy = startY; gy <= endY; gy += gridStep) {
+                al_draw_line(startX, gy, endX, gy, gridColor, 1.0f);
+            }
+
+            // 繪製大地圖邊界紅框
+            al_draw_rectangle(0, 0, WORLD_W, WORLD_H, al_map_rgb(200, 60, 60), 6.0f);
 
             // 畫出攻擊射程參考圈
             al_draw_circle(player.pos.x, player.pos.y, attackRange, al_map_rgba(60, 80, 110, 80), 1.0f);
@@ -292,7 +327,7 @@ int main() {
             // 畫出掉落物與怪物
             spawner.draw();
 
-            // 畫出玩家（青綠色圓球）
+            // 畫出玩家（固定在畫面正中央）
             if (player.isAlive) {
                 al_draw_circle(player.pos.x, player.pos.y, player.radius + 5.0f, al_map_rgb(70, 220, 160), 2.0f);
                 if (!spriteAssets.drawHero(playerAnimationTime, player.pos.x, player.pos.y, 64.0f, playerMoving, playerFaceLeft)) {
@@ -321,6 +356,12 @@ int main() {
             if (effectTimer > 0.0f) al_draw_text(font, al_map_rgb(255, 255, 255), player.pos.x, player.pos.y - 85, ALLEGRO_ALIGN_CENTRE, effectType == 1 ? "GREEN!" : effectType == 2 ? "GOOD!" : effectType == 4 ? "NO TARGET" : "MISS!");
             if (strongCooldown > 0.0f) al_draw_textf(font, al_map_rgb(255, 255, 255), player.pos.x, player.pos.y + 75, ALLEGRO_ALIGN_CENTRE, "CD %.1f", strongCooldown);
 
+            // === 階段 2：重置攝影機，繪製固定在螢幕上的 HUD 與升級選單 ===
+            al_identity_transform(&transform);
+            al_scale_transform(&transform, view[0], view[0]);
+            al_translate_transform(&transform, view[1], view[2]);
+            al_use_transform(&transform);
+
             // --- 頂部 HUD 資訊列 ---
             char hud[160];
             GamePhase phase = spawner.getPhase();
@@ -329,8 +370,13 @@ int main() {
                 std::snprintf(hud, sizeof(hud), "TIME: %02d:%02d / 02:30   HP: %.0f/%.0f   LV: %d (%d/%d)   KILLS: %d   [B: Boss Test]",
                               sec / 60, sec % 60, playerHp, playerMaxHp, level, exp, expToNext, spawner.getKillCount());
             } else if (phase == GamePhase::BOSS_FIGHT) {
-                std::snprintf(hud, sizeof(hud), "BOSS FIGHT! TIME LEFT: %.1fs   HP: %.0f/%.0f   LV: %d   KILLS: %d",
-                              spawner.getBossRemainingTime(), playerHp, playerMaxHp, level, spawner.getKillCount());
+                if (spawner.isArenaShrinking()) {
+                    std::snprintf(hud, sizeof(hud), "BOSS ENRAGED! ARENA SHRINKING! TIME LEFT: %.1fs   HP: %.0f/%.0f   KILLS: %d",
+                                  spawner.getBossRemainingTime(), playerHp, playerMaxHp, spawner.getKillCount());
+                } else {
+                    std::snprintf(hud, sizeof(hud), "BOSS FIGHT! TIME LEFT: %.1fs   HP: %.0f/%.0f   LV: %d   KILLS: %d",
+                                  spawner.getBossRemainingTime(), playerHp, playerMaxHp, level, spawner.getKillCount());
+                }
             } else if (phase == GamePhase::VICTORY) {
                 std::snprintf(hud, sizeof(hud), "VICTORY! Boss Defeated! Total Kills: %d   (Press R to Restart)", spawner.getKillCount());
             } else {
@@ -343,7 +389,7 @@ int main() {
             if (pendingUpgrades > 0) {
                 al_draw_filled_rectangle(0, 0, SCREEN_W, SCREEN_H, al_map_rgba(0, 0, 0, 190));
                 al_draw_textf(font, al_map_rgb(255, 255, 255), SCREEN_W / 2, 230, ALLEGRO_ALIGN_CENTRE, "LEVEL UP! Choose 1-3 or click (%d remaining)", pendingUpgrades);
-                const char* names[] = {greenLevel >= 3 ? "GREEN ZONE: MAX" : "WIDER GREEN +10%", "MOVE SPEED +15%", "MAGNET RANGE +40%"};
+                const char* names[] = {greenLevel >= 3 ? "GREEN ZONE: MAX (+25 HP)" : "WIDER GREEN +10%", "MOVE SPEED +15%", "MAGNET RANGE +40%"};
                 for (int i = 0; i < 3; ++i) {
                     float x = 125.0f + i * 260.0f;
                     al_draw_filled_rectangle(x, 280, x + 240, 420, al_map_rgb(45, 65, 90));
