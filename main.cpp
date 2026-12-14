@@ -11,6 +11,7 @@
 #include "WaveSpawner.h"
 #include "SpriteAssets.h"
 #include "GameUI.h"
+#include "Music.h"
 
 int main() {
     std::srand(static_cast<unsigned int>(std::time(nullptr)));
@@ -87,6 +88,9 @@ int main() {
 
     WaveSpawner spawner(WORLD_W, WORLD_H);
     GameUI ui;
+    Music music;
+    music.init();
+    music.sync(MusicMode::MENU);
     if (ui.preferredFullscreen && !al_set_display_flag(display, ALLEGRO_FULLSCREEN_WINDOW, true)) {
         std::fprintf(stderr, "Could not restore fullscreen setting.\n");
         ui.preferredFullscreen = false;
@@ -145,6 +149,7 @@ int main() {
     auto applyUiAction = [&](UiAction action) {
         if (action == UiAction::START || action == UiAction::RESTART) {
             resetGame(); ui.resetRun(); ui.setScreen(Screen::PLAYING);
+            music.restartBattle();
             std::fill(std::begin(keys), std::end(keys), false);
         } else if (action == UiAction::RESUME) {
             ui.setScreen(Screen::PLAYING);
@@ -196,6 +201,7 @@ int main() {
             if (ui.screen == Screen::PLAYING && ev.keyboard.keycode == ALLEGRO_KEY_R) {
                 resetGame();
                 ui.resetRun();
+                music.restartBattle();
                 std::fill(std::begin(keys), std::end(keys), false);
                 keys[ALLEGRO_KEY_R] = true;
             }
@@ -328,6 +334,10 @@ int main() {
             redraw = true;
         }
 
+        if (ui.screen == Screen::PAUSED || (ui.screen == Screen::PLAYING && pendingUpgrades > 0))
+            music.sync(MusicMode::PAUSED);
+        else music.sync(ui.screen == Screen::PLAYING ? MusicMode::BATTLE : MusicMode::MENU);
+
         if (redraw && al_is_event_queue_empty(queue)) {
             redraw = false;
             ALLEGRO_TRANSFORM transform;
@@ -456,6 +466,7 @@ int main() {
         }
     }
 
+    music.shutdown();
     spriteAssets.clear();
     al_destroy_font(font);
     al_destroy_timer(timer);

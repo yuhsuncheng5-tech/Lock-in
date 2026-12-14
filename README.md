@@ -8,7 +8,7 @@ Install `g++`, `pkg-config` and `liballegro5-dev`, then run:
 ```bash
 g++ -std=c++17 -O2 -Wall main.cpp Enemy.cpp DropItem.cpp WaveSpawner.cpp \
   -o lock-in \
-  $(pkg-config --cflags --libs allegro-5 allegro_primitives-5 allegro_font-5 allegro_image-5)
+  $(pkg-config --cflags --libs allegro-5 allegro_primitives-5 allegro_font-5 allegro_image-5 allegro_audio-5 allegro_acodec-5)
 ./lock-in
 ```
 
@@ -26,3 +26,5 @@ Run from the project root so the game can find `assets/cc0/`.
 ## Art credits
 
 Character sprites by [rgsdev](https://opengameart.org/content/hand-drawn-square-characters-animated-8-directions-top-down-free-cc0) and slime sprites by [stealthix](https://opengameart.org/content/16x16-animated-slimes), both published under CC0. See [ASSET_REFERENCES.md](ASSET_REFERENCES.md) for details.
+
+Music: [Singularity](https://opengameart.org/content/singularity-0) by vitalezzz (CC0).

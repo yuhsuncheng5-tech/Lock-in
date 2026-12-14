@@ -135,7 +135,9 @@ public:
             title(font, "CREDITS", "PROGRAMMING II FINAL PROJECT");
             al_draw_text(font, al_map_rgb(210, 225, 240), 512, 195, ALLEGRO_ALIGN_CENTRE, "TEAM: 114062172 / 114062371");
             al_draw_text(font, al_map_rgb(210, 225, 240), 512, 215, ALLEGRO_ALIGN_CENTRE, "ART: RGSDEV AND STEALTHIX (CC0)");
-            al_draw_text(font, al_map_rgb(170, 190, 210), 512, 235, ALLEGRO_ALIGN_CENTRE, "SEE ASSET_REFERENCES.MD FOR SOURCES");
+            al_draw_text(font, al_map_rgb(210, 225, 240), 512, 235, ALLEGRO_ALIGN_CENTRE, "MUSIC: SINGULARITY BY VITALEZZZ (CC0)");
+            al_draw_text(font, al_map_rgb(170, 190, 210), 512, 255, ALLEGRO_ALIGN_CENTRE, "OPENGAMEART.ORG/CONTENT/SINGULARITY-0");
+            al_draw_text(font, al_map_rgb(170, 190, 210), 512, 275, ALLEGRO_ALIGN_CENTRE, "SEE ASSET_REFERENCES.MD FOR SOURCES");
         } else if (screen == Screen::PAUSED) {
             title(font, "PAUSED", "ESC TO RESUME");
             al_draw_filled_ellipse(slimeX, slimeY, 22, 14, al_map_rgb(65, 210, 140));

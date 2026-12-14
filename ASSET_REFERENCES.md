@@ -9,6 +9,13 @@
 
 主角與其他敵人使用來源包中的方向動畫；左右以水平翻轉處理。史萊姆素材只有移動影格，受傷顏色、攻擊預警與動作位移由遊戲程式產生，並非素材包原生的受傷或攻擊影格。綠色衝擊波、節拍圓圈、黃色投射物與粒子也由 Allegro 繪製。
 
+## 音樂
+
+- [Singularity](https://opengameart.org/content/singularity-0)，作者 vitalezzz，素材頁標示 CC0。
+- `assets/audio/singularity_calm.ogg`：主選單、設定、Credits 與結算畫面。
+- `assets/audio/singularity_action.ogg`：戰鬥畫面。暫停與升級選單時暫停，繼續遊戲時接續播放。
+- 上述 OGG 由素材頁提供的 MP3 轉換，以支援 WSL 上的 Allegro 串流播放。
+
 ## 先前測試素材（不再由程式使用）
 
 本機可能仍保留 CraftPix 史萊姆、Cyberpunk 主角及課程 template 圖片。這些不是本版所需素材；先前保留的 CraftPix 資料夾仍被 `.gitignore` 排除，不隨本專案公開散布。
