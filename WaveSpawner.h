@@ -27,6 +27,7 @@ public:
         float damageToPlayer = 0.0f;
         int expGained = 0;
         int healGained = 0;
+        bool slowDebuffApplied = false;
     };
     FrameCombatResult update(float dt, const PlayerSnapshot& player, float magnetRadius = 110.0f);
 
@@ -80,7 +81,14 @@ private:
 
     std::vector<Enemy> enemies;
     std::vector<DropItem> drops;
-
+    struct EnemyProjectile {
+        Vec2 pos;
+        Vec2 velocity;
+        float remaining;
+        float damage;
+    };
+    std::vector<EnemyProjectile> enemyProjectiles;
+    void updateEnemyProjectiles(float dt, const PlayerSnapshot& player, FrameCombatResult& result);
     struct Projectile {
         Vec2 pos;
         Vec2 direction;

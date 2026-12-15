@@ -8,6 +8,7 @@ enum class EnemyType {
     FAST,     // 快速怪：血量較低但移動速度快
     TANK,     // 坦克怪：高血量、體型大、移動較慢
     CHARGER,  // 衝刺怪：追蹤 -> 紅色預警線蓄力 -> 高速衝刺 -> 硬直恢復
+    RANGED,   // 遠程法師怪：射程內蓄力施法 -> 發射減速法球 -> 冷卻拉開
     BOSS      // 關卡 Boss：依血量切換三階段行為模式
 };
 
@@ -16,8 +17,9 @@ enum class EnemyAIState {
     CHASE,      // 追蹤玩家
     WINDUP,     // 近戰揮擊前搖
     STRIKE,     // 近戰揮擊判定
-    CHARGE,     // 遠程衝刺蓄力（顯示紅色預警線）
+    CHARGE,     // 衝刺蓄力（顯示紅色預警線）
     DASH,       // 高速衝刺突進
+    CAST,       // 遠程施法蓄力（顯示紫色法球蓄力圈）
     AOE_CHARGE, // Boss 範圍震地蓄力（顯示紅色圓圈預警）
     RECOVER     // 攻擊後硬直恢復
 };
@@ -34,6 +36,9 @@ public:
 
     // 承受傷害（回傳 true 代表此擊造成怪物死亡）
     bool takeDamage(float amount);
+
+    // 查詢並消耗「本幀是否發射法術彈」的訊號
+    bool consumeProjectileRequest(Vec2& outOrigin, Vec2& outDir);
 
     // 狀態與碰撞查詢
     bool isAlive() const { return hp > 0.0f; }
@@ -57,7 +62,7 @@ private:
     int expReward;
 
     float hitFlashTimer = 0.0f; // 受擊閃白計時器
-    float skillCooldown = 0.0f; // 特殊技能（衝刺／震地）冷卻計時器
+    float skillCooldown = 0.0f; // 特殊技能（衝刺／施法／震地）冷卻計時器
     float animationTime = 0.0f;
     int facing = 0;
 
@@ -65,7 +70,8 @@ private:
     float stateTimer = 0.0f;
     float stateMaxDuration = 0.0f;
     Vec2 actionDirection{1.0f, 0.0f};
-    bool hasHitThisAction = false; // 確保單次衝刺或震地只會扣一次血
+    bool hasHitThisAction = false;     // 確保單次衝刺或震地只會扣一次血
+    bool pendingProjectile = false;    // 施法完成瞬間觸發發射法術彈
 
     void enterState(EnemyAIState nextState, float duration);
 };

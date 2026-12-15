@@ -10,12 +10,16 @@ constexpr float bossWindup = 0.35f;
 constexpr float strikeDuration = 0.09f;
 constexpr float recoveryDuration = 0.35f;
 
-// 衝刺怪與 Boss 技能參數
+// 衝刺怪、遠程法師與 Boss 技能參數
 constexpr float chargerTriggerRange = 260.0f;
 constexpr float chargerChargeTime = 0.75f;
 constexpr float chargerDashTime = 0.35f;
 constexpr float chargerDashSpeed = 520.0f;
 constexpr float chargerRecoverTime = 0.90f;
+
+constexpr float rangedAttackRange = 360.0f;
+constexpr float rangedCastTime = 0.75f;
+constexpr float rangedRecoverTime = 0.65f;
 
 constexpr float bossAoeRadius = 175.0f;
 constexpr float bossAoeChargeTime = 0.95f;
@@ -57,6 +61,15 @@ Enemy::Enemy(EnemyType type, Vec2 spawnPos, float hpScale)
             skillCooldown = 1.0f;
             break;
 
+        case EnemyType::RANGED:
+            radius = 15.0f;
+            speed = 82.0f;
+            maxHp = 26.0f * hpScale;
+            contactDamage = 6.0f;
+            expReward = 24;
+            skillCooldown = 1.1f;
+            break;
+
         case EnemyType::BOSS:
             radius = 46.0f;
             speed = 80.0f;
@@ -85,6 +98,17 @@ void Enemy::enterState(EnemyAIState nextState, float duration) {
     stateTimer = duration;
     stateMaxDuration = duration;
     hasHitThisAction = false;
+}
+
+bool Enemy::consumeProjectileRequest(Vec2& outOrigin, Vec2& outDir) {
+    if (!pendingProjectile) return false;
+    pendingProjectile = false;
+    outOrigin = {
+        pos.x + actionDirection.x * (radius + 8.0f),
+        pos.y + actionDirection.y * (radius + 8.0f)
+    };
+    outDir = actionDirection;
+    return true;
 }
 
 float Enemy::update(float dt, const PlayerSnapshot& player) {
@@ -129,7 +153,6 @@ float Enemy::update(float dt, const PlayerSnapshot& player) {
     // --- 狀態 3：衝刺蓄力預警 (CHARGE) ---
     if (aiState == EnemyAIState::CHARGE) {
         stateTimer -= dt;
-        // 前半段微調瞄準玩家，後半段鎖定方向給玩家閃避空間
         if (stateTimer > stateMaxDuration * 0.35f) {
             actionDirection = dirToPlayer;
             facing = spriteDirection(actionDirection.x, actionDirection.y, facing);
@@ -149,7 +172,6 @@ float Enemy::update(float dt, const PlayerSnapshot& player) {
         pos.x += actionDirection.x * dashSpd * dt;
         pos.y += actionDirection.y * dashSpd * dt;
 
-
         pos.x = std::clamp(pos.x, radius, 2400.0f - radius);
         pos.y = std::clamp(pos.y, radius, 2400.0f - radius);
 
@@ -166,7 +188,20 @@ float Enemy::update(float dt, const PlayerSnapshot& player) {
         return dmg;
     }
 
-    // --- 狀態 5：Boss 範圍震地蓄力 (AOE_CHARGE) ---
+    // --- 狀態 5：遠程法師施法蓄力 (CAST) ---
+    if (aiState == EnemyAIState::CAST) {
+        stateTimer -= dt;
+        actionDirection = dirToPlayer;
+        facing = spriteDirection(actionDirection.x, actionDirection.y, facing);
+        if (stateTimer <= 0.0f) {
+            pendingProjectile = true;
+            skillCooldown = 2.1f;
+            enterState(EnemyAIState::RECOVER, rangedRecoverTime);
+        }
+        return 0.0f;
+    }
+
+    // --- 狀態 6：Boss 範圍震地蓄力 (AOE_CHARGE) ---
     if (aiState == EnemyAIState::AOE_CHARGE) {
         stateTimer -= dt;
         if (stateTimer <= 0.0f) {
@@ -178,7 +213,7 @@ float Enemy::update(float dt, const PlayerSnapshot& player) {
         return 0.0f;
     }
 
-    // --- 狀態 6：攻擊後硬直恢復 (RECOVER) ---
+    // --- 狀態 7：攻擊後硬直恢復 (RECOVER) ---
     if (aiState == EnemyAIState::RECOVER) {
         stateTimer -= dt;
         if (stateTimer <= 0.0f) {
@@ -187,7 +222,7 @@ float Enemy::update(float dt, const PlayerSnapshot& player) {
         return 0.0f;
     }
 
-    // --- 狀態 7：追蹤玩家與技能觸發判斷 (CHASE) ---
+    // --- 狀態 8：追蹤玩家與技能觸發判斷 (CHASE) ---
     // A. 衝刺怪進入射程且冷卻完畢 -> 切換至蓄力預警
     if (type == EnemyType::CHARGER && skillCooldown <= 0.0f && dist <= chargerTriggerRange) {
         actionDirection = dirToPlayer;
@@ -196,7 +231,22 @@ float Enemy::update(float dt, const PlayerSnapshot& player) {
         return 0.0f;
     }
 
-    // B. Boss 依階段觸發專屬技能
+    // B. 遠程法師進入施法射程
+    if (type == EnemyType::RANGED && dist <= rangedAttackRange) {
+        actionDirection = dirToPlayer;
+        facing = spriteDirection(actionDirection.x, actionDirection.y, facing);
+        if (skillCooldown <= 0.0f) {
+            enterState(EnemyAIState::CAST, rangedCastTime);
+        } else if (dist < 170.0f) {
+            // 若玩家貼太近且施法還在冷卻，緩慢往後拉開距離
+            animationTime += dt;
+            pos.x = std::clamp(pos.x - dirToPlayer.x * speed * 0.75f * dt, radius, 2400.0f - radius);
+            pos.y = std::clamp(pos.y - dirToPlayer.y * speed * 0.75f * dt, radius, 2400.0f - radius);
+        }
+        return 0.0f;
+    }
+
+    // C. Boss 依階段觸發專屬技能
     if (type == EnemyType::BOSS && skillCooldown <= 0.0f) {
         int phase = getBossPhase();
         if (phase == 2 && dist <= 420.0f) {
@@ -210,8 +260,8 @@ float Enemy::update(float dt, const PlayerSnapshot& player) {
         }
     }
 
-    // C. 進入近戰距離 -> 切換至近戰前搖
-    if (dist <= radius + player.radius + 28.0f) {
+    // D. 進入近戰距離 -> 切換至近戰前搖
+    if (type != EnemyType::RANGED && dist <= radius + player.radius + 28.0f) {
         actionDirection = dirToPlayer;
         facing = spriteDirection(actionDirection.x, actionDirection.y, facing);
         float windup = (type == EnemyType::FAST) ? fastWindup :
@@ -220,13 +270,13 @@ float Enemy::update(float dt, const PlayerSnapshot& player) {
         return 0.0f;
     }
 
-    // D. 一般追蹤移動
+    // E. 一般追蹤移動
     if (dist > 0.001f) {
         animationTime += dt;
         facing = spriteDirection(dx, dy, facing);
         float currentSpeed = speed;
         if (type == EnemyType::BOSS && getBossPhase() == 3) {
-            currentSpeed *= 1.35f; // 三階段狂暴移速提升
+            currentSpeed *= 1.35f;
         }
         pos.x += dirToPlayer.x * currentSpeed * dt;
         pos.y += dirToPlayer.y * currentSpeed * dt;
@@ -240,7 +290,7 @@ void Enemy::draw() const {
 
     // 1. 繪製衝刺預警線（CHARGE 狀態）
     if (aiState == EnemyAIState::CHARGE && stateMaxDuration > 0.0f) {
-        float progress = 1.0f - (stateTimer / stateMaxDuration); // 0.0 -> 1.0
+        float progress = 1.0f - (stateTimer / stateMaxDuration);
         float dashSpd = (type == EnemyType::BOSS) ? 580.0f : chargerDashSpeed;
         float dashTime = (type == EnemyType::BOSS) ? 0.45f : chargerDashTime;
         float lineLen = dashSpd * dashTime;
@@ -250,10 +300,24 @@ void Enemy::draw() const {
             pos.y + actionDirection.y * lineLen
         };
 
-        // 紅色警示線（隨蓄力進度變亮變粗）
         ALLEGRO_COLOR warnColor = al_map_rgba(255, static_cast<unsigned char>(60 + 140 * progress), 50, 190);
         al_draw_line(pos.x, pos.y, endPos.x, endPos.y, warnColor, 2.0f + progress * 4.0f);
         al_draw_circle(endPos.x, endPos.y, radius * 0.6f, warnColor, 2.0f);
+    }
+
+    // 1.5 繪製遠程法師施法蓄力光球與瞄準虛線（CAST 狀態）
+    if (aiState == EnemyAIState::CAST && stateMaxDuration > 0.0f) {
+        float progress = 1.0f - (stateTimer / stateMaxDuration);
+        Vec2 orbPos{
+            pos.x + actionDirection.x * (radius + 10.0f),
+            pos.y + actionDirection.y * (radius + 10.0f)
+        };
+        al_draw_line(orbPos.x, orbPos.y,
+                     orbPos.x + actionDirection.x * 160.0f,
+                     orbPos.y + actionDirection.y * 160.0f,
+                     al_map_rgba(180, 90, 255, 130), 1.5f);
+        al_draw_filled_circle(orbPos.x, orbPos.y, 3.0f + 6.0f * progress, al_map_rgb(195, 110, 255));
+        al_draw_circle(pos.x, pos.y, radius + 7.0f * (1.0f - progress), al_map_rgb(175, 85, 255), 2.0f);
     }
 
     // 2. 繪製 Boss 範圍震地預警圈（AOE_CHARGE 狀態）
@@ -270,14 +334,14 @@ void Enemy::draw() const {
         case EnemyType::FAST:    bodyColor = al_map_rgb(245, 190, 50);  break; // 黃色
         case EnemyType::TANK:    bodyColor = al_map_rgb(130, 80, 190);  break; // 紫色
         case EnemyType::CHARGER: bodyColor = al_map_rgb(255, 115, 30);  break; // 亮橘色衝刺怪
+        case EnemyType::RANGED:  bodyColor = al_map_rgb(75, 185, 235);  break; // 奧術藍法師怪
         case EnemyType::BOSS:
-            if (getBossPhase() == 3)      bodyColor = al_map_rgb(255, 20, 80);  // 三階段狂暴洋紅
-            else if (getBossPhase() == 2) bodyColor = al_map_rgb(220, 60, 20);  // 二階段橘紅
-            else                          bodyColor = al_map_rgb(185, 25, 45);  // 一階段深紅
+            if (getBossPhase() == 3)      bodyColor = al_map_rgb(255, 20, 80);
+            else if (getBossPhase() == 2) bodyColor = al_map_rgb(220, 60, 20);
+            else                          bodyColor = al_map_rgb(185, 25, 45);
             break;
     }
 
-    // 硬直恢復時顏色變暗提示可反擊；受擊瞬間閃白
     if (hitFlashTimer > 0.0f) {
         bodyColor = al_map_rgb(255, 255, 255);
     } else if (aiState == EnemyAIState::RECOVER) {
@@ -286,9 +350,9 @@ void Enemy::draw() const {
 
     int spriteType = (type == EnemyType::NORMAL) ? 2 :
                      (type == EnemyType::FAST || type == EnemyType::CHARGER) ? 1 :
-                     (type == EnemyType::TANK) ? 0 : 3;
+                     (type == EnemyType::TANK || type == EnemyType::RANGED) ? 0 : 3;
 
-    float poseOffset = (aiState == EnemyAIState::WINDUP || aiState == EnemyAIState::CHARGE) ? -6.0f :
+    float poseOffset = (aiState == EnemyAIState::WINDUP || aiState == EnemyAIState::CHARGE || aiState == EnemyAIState::CAST) ? -6.0f :
                        (aiState == EnemyAIState::STRIKE || aiState == EnemyAIState::DASH) ? 12.0f : 0.0f;
     float drawX = pos.x + actionDirection.x * poseOffset;
     float drawY = pos.y + actionDirection.y * poseOffset;
@@ -328,7 +392,6 @@ void Enemy::draw() const {
 
     if (!drawn) {
         al_draw_filled_circle(drawX, drawY, radius, bodyColor);
-        // 衝刺怪加上雙層外框辨識
         if (type == EnemyType::CHARGER) {
             al_draw_circle(drawX, drawY, radius + 3.0f, al_map_rgb(255, 200, 80), 2.0f);
         }
@@ -337,7 +400,12 @@ void Enemy::draw() const {
         al_draw_circle(drawX, drawY, radius * 1.15f, al_map_rgb(255, 255, 255), 2.0f);
     }
 
-    // 4. 血條顯示（Boss 永遠顯示並標示階段刻度；小怪受傷後顯示）
+    // 遠程法師腳下畫一個專屬奧術法環，就算用精靈圖也能一眼認出是遠程怪
+    if (type == EnemyType::RANGED) {
+        al_draw_circle(drawX, drawY, radius + 5.0f, al_map_rgb(165, 95, 255), 2.0f);
+    }
+
+    // 4. 血條顯示
     if (type == EnemyType::BOSS || hp < maxHp) {
         float barWidth = radius * 2.2f;
         float barHeight = (type == EnemyType::BOSS) ? 8.0f : 5.0f;
@@ -348,7 +416,6 @@ void Enemy::draw() const {
         al_draw_filled_rectangle(barX, barY, barX + barWidth, barY + barHeight, al_map_rgb(40, 40, 40));
         al_draw_filled_rectangle(barX, barY, barX + barWidth * hpRatio, barY + barHeight, al_map_rgb(230, 55, 55));
 
-        // Boss 血條加上 60% 與 30% 的階段轉換刻度線
         if (type == EnemyType::BOSS) {
             al_draw_line(barX + barWidth * 0.6f, barY, barX + barWidth * 0.6f, barY + barHeight, al_map_rgb(255, 255, 255), 1.5f);
             al_draw_line(barX + barWidth * 0.3f, barY, barX + barWidth * 0.3f, barY + barHeight, al_map_rgb(255, 255, 255), 1.5f);
