@@ -434,4 +434,4 @@ bool Enemy::takeDamage(float amount) {
         return true;
     }
     return false;
-}
+}   
