@@ -170,17 +170,127 @@ stateDiagram-v2
 - 滿級或未裝備技能的強化不入池。若某類已無可選項目，從其餘有效卡補足，不重複。一次拾取連升多級時會逐次重算卡池。
 - 從等級 L 升下一級需要 30 + 8 × (L − 1) EXP。由 Lv.1 至 Lv.15 共需 1,148 EXP，至 Lv.20 共需 1,938 EXP。希望在 150 秒 Boss 出場前落在 Lv.15～20，仍需依實玩擊殺與拾取率調整。
 
-## 7. 程式結構與驗證
+## 7. 物件導向架構
 
-| 模組 | 分工 |
+重構前的 [main.cpp](main.cpp) 有 487 行，包含輸入、移動、升級、攻擊判定、攝影機與結算。現在入口只建立 `Game`、初始化並執行主迴圈。要調整火焰彈的落地半徑，可以直接查看 [Projectiles.cpp](combat/Projectiles.cpp) 的 `onFire()`。要調整玩家判定時機，則查看 [TimingRing.cpp](player/TimingRing.cpp)。
+
+### 7.1 類別與所有權
+
+```mermaid
+classDiagram
+    Game *-- Player
+    Game *-- TimingRing
+    Game *-- WeaponSystem
+    Game *-- WaveSpawner
+    Game *-- GameUI
+    Game *-- Music
+    Game *-- SpriteAssets
+    GameUI *-- SaveData
+    Player *-- Build
+    WeaponSystem --> WaveSpawner : 查詢目標與結算傷害
+    WaveSpawner *-- "0..*" Enemy
+    Enemy *-- StatusEffects
+    class Enemy {
+        <<abstract>>
+        +update(dt, player)
+        +draw(sprites)
+        #trySkill(dt, distance, direction) bool
+        #drawBody(sprites, x, y, charge) bool
+    }
+    Enemy <|-- Slime
+    Enemy <|-- Tank
+    Enemy <|-- Charger
+    Enemy <|-- CrystalTurret
+    Enemy <|-- Boss
+```
+
+| 模組 | 負責的資料與行為 |
 |---|---|
-| [UpgradeSystem.h](UpgradeSystem.h) | 定義 9 種數值、15 種型態、58 項按型態分開計級的強化與 2 項節奏強化，依裝備與等級抽樣 |
-| [UpgradeUI.h](UpgradeUI.h) | 三選一介面、卡片命中區域、重抽與裝備資訊 |
-| [WeaponSystem.h](WeaponSystem.h) | 處理施放、投射物、排程、區域效果與特效。每幀以移動線段檢查最早碰撞，分裂子彈先放入暫存佇列，避免遍歷中改動容器 |
-| [Enemy.h](Enemy.h)、[Enemy.cpp](Enemy.cpp) | 存放每隻敵人的狀態、時間與受控行為 |
-| [WaveSpawner.cpp](WaveSpawner.cpp) | 生怪、敵方投射物、擊殺、掉落與 Boss 流程 |
-| [main.cpp](main.cpp) | 連接輸入、時間、升級、遊戲狀態、音樂與重開 |
+| [Game](core/Game.cpp) | 接收 Allegro 事件、切換畫面、更新戰鬥、繪製世界與 HUD。滑鼠移動與點擊共用同一個縮放和留白換算。 |
+| [Player](player/Player.cpp) 和 [TimingRing](player/TimingRing.cpp) | 玩家管理移動、生命、回血、經驗與待選卡數。圓圈獨立管理縮圈、減速、判定與冷卻。敵人只讀取 [PlayerSnapshot](core/CombatInterface.h) 的位置、半徑與存活狀態。 |
+| [Build](upgrades/UpgradeSystem.h) 和 [UpgradeUI](ui/UpgradeUI.h) | 資料表定義 9 種數值、15 種型態、58 項專屬強化。抽卡與套用效果在 [UpgradeSystem.cpp](upgrades/UpgradeSystem.cpp)，介面負責顯示卡片、重抽與命中區域。 |
+| [WaveSpawner](enemies/WaveSpawner.cpp) 和 [DropItem](items/DropItem.cpp) | 管理生怪、敵方投射物、Boss 階段、擊殺與拾取。武器透過 `dealDamage()` 結算擊殺，透過 `displace()` 移動敵人。 |
+| [GameUI](ui/GameUI.cpp) 和 [SaveData](core/SaveData.cpp) | UI 管理選單、暫停彩蛋、回放與單局獎勵。存檔類別處理購買、永久加成與檔案讀寫，沿用 `lockin_meta.cfg` 和 `lockin_settings.cfg` 原本的欄位順序。 |
+| [Music](resources/Music.h) 和 [SpriteAssets](resources/SpriteAssets.h) | 由 Game 持有。所有角色共用一份貼圖，繪製時以唯讀參考傳入。資源物件禁止複製，離開作用域時自動釋放。Game 在銷毀視窗前先清除貼圖。 |
 
-[升級測試](tests/upgrades_test.cpp) 覆蓋卡池、重抽、升級保存、火焰傷害與到期、分裂、追隨震波、連擊及灼燒擊殺 Boss。另以固定 Boss 對 125 種配裝執行基本運行測試。這項測試只驗證能發動攻擊並造成傷害，無法取代整局遊玩或證明各流派強度相等。
+### 7.2 敵人繼承、多型與狀態機
+
+[makeEnemy()](enemies/Enemy.cpp) 根據生怪類型建立子類別。[WaveSpawner](enemies/WaveSpawner.h) 使用 `vector<unique_ptr<Enemy>>` 持有敵人，避免把子類別複製成基底物件時遺失專屬行為。基底類別有虛擬解構函式，移除敵人時可以正確釋放衍生物件。
+
+[Enemy](enemies/Enemy.h) 的 `update()` 統一處理狀態時間、朝向、技能進行與近戰判定。追蹤階段呼叫虛擬函式 `trySkill()`，由各敵人決定是否使用技能。史萊姆與坦克沿用近戰流程，衝刺骷髏進入蓄力，紫晶砲台在射程內施法或後退，Boss 依血量選擇衝刺或震地。繪製時共用預警、血條與狀態特效，史萊姆和砲台各自覆寫 `drawBody()`。
+
+```mermaid
+stateDiagram-v2
+    [*] --> CHASE
+    CHASE --> WINDUP : 近戰距離
+    WINDUP --> STRIKE : 前搖結束並判定傷害
+    STRIKE --> RECOVER
+    CHASE --> CHARGE : 骷髏或第二階段 Boss
+    CHARGE --> DASH : 蓄力完成
+    DASH --> RECOVER : 衝刺結束
+    CHASE --> CAST : 砲台進入射程且冷卻完成
+    CAST --> RECOVER : 送出發射請求
+    CHASE --> AOE_CHARGE : 第三階段 Boss
+    AOE_CHARGE --> RECOVER : 震地判定
+    RECOVER --> CHASE : 硬直結束
+```
+
+圖中只列出存活時的 AI 狀態。死亡由波次系統統一移除。[StatusEffects](enemies/StatusEffects.h) 另行記錄灼燒、冰凍、減速、暈眩與標記，讓同一隻敵人可以同時燃燒與冰凍。衝刺鎖定的行進方向和動畫朝向分開保存，避免預警線隨角色轉頭而改變。
+
+### 7.3 強攻擊策略與投射物
+
+[WeaponSystem](combat/WeaponSystem.cpp) 管理當局的攻擊、冷卻、連擊和延遲事件。[Attacks.cpp](combat/Attacks.cpp) 透過 `AttackStrategy::cast()` 選擇施放方式。
+
+| 策略 | 適用型態 | 行為 |
+|---|---|---|
+| RadialAttack | 衝擊波、冰霜新星 | 以玩家為中心發動，額外震波每隔 0.3 秒跟隨玩家位置發動 |
+| VolleyAttack | 黃色五種球、綠色火焰彈 | 發射前瞄準最近敵人，飛行中沿固定方向前進，反彈彈命中後另選目標 |
+| ThunderAttack | 雷擊 | 記錄不同目標的位置，延遲後依序結算 |
+| BlackHoleAttack | 黑洞 | 在敵人位置建立吸引區，時間結束時引爆 |
+
+投射物共用移動、碰撞與命中紀錄。[Projectiles.cpp](combat/Projectiles.cpp) 用成員函式指標選擇七種命中效果。火焰彈、能量彈與分裂彈分別呼叫 `onFire()`、`onEnergy()` 和 `onSplit()`。回傳值代表命中後是否繼續飛行。每幀沿移動線段找出最早接觸的敵人，降低高速穿透風險。分裂子彈繼承已命中的 ID，在本輪遍歷結束後才加入容器。
+
+施放時複製當下的強化等級和傷害，之後換裝不會回頭改變已發射的攻擊。[AreaEffects.cpp](combat/AreaEffects.cpp) 先結算舊灼燒，再檢查地面火焰，避免站在火裡每幀重置三秒計時。[CombatRenderer.cpp](combat/CombatRenderer.cpp) 負責地面、投射物與瞬間特效的繪製。
+
+### 7.4 每幀更新與暫停
+
+遊戲以每秒 60 次的計時事件更新。每次先更新 UI 和音樂。進入遊玩畫面、沒有待選卡，且處於生存或 Boss 階段時，才會執行 `Game::updateBattle()`。
+
+1. 更新圓圈、移動玩家、處理武器與週期回血。
+2. 更新敵人、敵方投射物和掉落物，記錄回放位置。
+3. 套用減速與傷害，確認存活後才允許補血，再累積經驗。
+4. 依戰鬥結果進入勝利或失敗畫面，同一局只發放一次金幣。
+
+一次取得 69 EXP 時，從 Lv.1 依序扣除 30 和 38 EXP，升到 Lv.3 並保留 1 EXP。畫面先顯示 Lv.2 的牌，再顯示 Lv.3 的牌。這段期間戰鬥和冷卻都暫停。
+
+## 8. 編譯與驗證
+
+在 WSL 專案根目錄使用 [Makefile](Makefile)。完整套件需求見 [README](README.md)。
+
+```bash
+make -j4
+make test
+make trace
+./lock-in
+```
+
+`make run` 也能一次完成編譯和啟動。建置檔放在 `build/`，執行檔維持 `lock-in`。測試透過 Makefile 在暫存目錄執行會讀寫存檔的程式，避免覆寫遊戲進度。
+
+| 測試 | 本次結果與檢查內容 |
+|---|---|
+| [player_test](tests/player_test.cpp) | 通過。圓圈三種判定、無目標、冷卻、減速、斜向速度、連升兩級、死亡與重開 |
+| [merge_combat_test](tests/merge_combat_test.cpp) | 通過。自然與強制 Boss 出場、既有敵人保留、衝刺、Boss 階段及敵人 ID |
+| [upgrades_test](tests/upgrades_test.cpp) | 通過。抽卡、重抽、換裝保存、分裂、火焰到期、震波、連擊與 125 種配裝 |
+| [game_ui_test](tests/game_ui_test.cpp) | 通過。選單點擊、鍵盤操作、記憶體畫布、缺圖備援、存檔回讀與防止重複發獎 |
+| [sprite_assets_test](tests/sprite_assets_test.cpp) | 通過。各方向動畫幀及史萊姆圖集尺寸 |
+| [music_test](tests/music_test.cpp) | 通過。平靜版、戰鬥版、暫停與重播。此測試需要可用的音訊裝置 |
+
+### 8.1 重構前後的戰鬥比對
+
+以本機還原點 `0e13a54` 為基準，在同一個 WSL 環境執行 [combat_trace.cpp](tests/combat_trace.cpp) 的相同情境，原版以值物件讀取敵人，新版透過指標讀取。每種配裝固定亂數種子，玩家站在地圖中央，模擬 1,200 幀，每 61 幀交替觸發黃、綠攻擊，第 850 幀強制進入 Boss 戰。每幀記錄擊殺、受傷、拾取、減速與投射物數量，每十幀記錄敵人類型、座標、生命值和 AI 狀態。
+
+兩版各產生 **197,083 行**，以 `cmp` 逐位元組比對一致。`make trace` 可重建目前版本的 `build/combat.trace` 並印出 SHA-256。本次基準值為 `d3b2d22b1e5297c40e88d879892b87b94eb1fcbc48b92fbd0819578c90fb83bb`。
+
+比對涵蓋固定情境下的戰鬥邏輯。亂數函式與浮點運算在不同環境可能有差異。這項測試無法證明各流派平衡，也沒有模擬實體滑鼠、WSLg 視窗縮放或完整人工遊玩。
 
 **後續效能評估**　若大量分裂造成幀率下降，先量測每幀碰撞檢查次數與記憶體配置，再決定是否採用物件池或空間分區。

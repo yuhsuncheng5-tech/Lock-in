@@ -3,14 +3,14 @@ This is the final project of our course.
 
 ## Build on Ubuntu / WSL
 
-Install `g++`, `pkg-config` and `liballegro5-dev`, then run:
+Install `g++`, `make`, `pkg-config` and `liballegro5-dev`. From the project root, run
 
 ```bash
-g++ -std=c++17 -O2 -Wall main.cpp Enemy.cpp DropItem.cpp WaveSpawner.cpp \
-  -o lock-in \
-  $(pkg-config --cflags --libs allegro-5 allegro_primitives-5 allegro_font-5 allegro_image-5 allegro_audio-5 allegro_acodec-5)
+make -j4
 ./lock-in
 ```
+
+`make run` builds and launches the same executable. `make test` runs the six test programs, including an audio playback check that requires an audio device. `make trace` writes a reproducible combat log to `build/combat.trace`. See [Report.md](Report.md) for the architecture, test scope and baseline.
 
 Run from the project root so the game can find `assets/cc0/`.
 

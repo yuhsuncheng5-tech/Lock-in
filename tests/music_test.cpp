@@ -1,4 +1,4 @@
-#include "../Music.h"
+#include "Music.h"
 #include <allegro5/allegro.h>
 #include <cstdio>
 #include <cassert>

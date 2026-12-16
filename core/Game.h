@@ -1,0 +1,53 @@
+#pragma once
+#include "GameUI.h"
+#include "SpriteAssets.h"
+#include "Music.h"
+#include "Player.h"
+#include "TimingRing.h"
+#include "WeaponSystem.h"
+class Game {
+  public:
+    Game() = default;
+    Game(const Game &) = delete;
+    Game &operator=(const Game &) = delete;
+    ~Game();
+    bool init();
+    void run();
+
+  private:
+    static constexpr float SCREEN_W = 1024.0f;
+    static constexpr float SCREEN_H = 720.0f;
+    static constexpr float WORLD_W = 2400.0f;
+    static constexpr float WORLD_H = 2400.0f;
+    static constexpr float FPS = 60.0f;
+
+    ALLEGRO_DISPLAY *display = nullptr;
+    ALLEGRO_EVENT_QUEUE *queue = nullptr;
+    ALLEGRO_TIMER *timer = nullptr;
+    ALLEGRO_FONT *font = nullptr;
+    SpriteAssets spriteAssets;
+    GameUI ui;
+    Music music;
+    Player hero;
+    TimingRing ring;
+    WaveSpawner spawner{WORLD_W, WORLD_H};
+    WeaponSystem weapons{spawner};
+    float mouseX = -1, mouseY = -1;
+    bool keys[ALLEGRO_KEY_MAX] = {false};
+    bool running = true;
+    bool redraw = true;
+
+    void resetGame();
+    void handleUiAction(UiAction action);
+    bool handleEvent(const ALLEGRO_EVENT &ev);
+    bool handleKeyDown(int key, unsigned int modifiers);
+    void handleMouse(const ALLEGRO_MOUSE_EVENT &mouse, bool click);
+    void strongAttack();
+    void toggleFullscreen();
+    std::array<float, 3> viewport() const;
+    void update(float dt);
+    void updateBattle(float dt);
+    void draw();
+    void drawWorld();
+    void drawHud();
+};
