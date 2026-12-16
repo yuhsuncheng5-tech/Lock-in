@@ -12,6 +12,8 @@
 #include "SpriteAssets.h"
 #include "GameUI.h"
 #include "Music.h"
+#include "WeaponSystem.h"
+#include "UpgradeUI.h"
 
 int main() {
     std::srand(static_cast<unsigned int>(std::time(nullptr)));
@@ -73,26 +75,19 @@ int main() {
     int exp = 0;
     int expToNext = 30;
 
-    // 武器數值（自動射擊）
-    float attackCooldown = 0.55f;
-    float attackTimer = 0.0f;
-    float attackRange = 280.0f;
-    float attackDamage = 18.0f;
-
-    // 射擊視覺殘影
-    bool showLaser = false;
-    Vec2 laserStart, laserEnd;
-    float laserVisualTimer = 0.0f;
+    upgrades::Build build;
+    std::mt19937 cardRng(std::random_device{}());
+    float regenTimer = 0, mouseX = -1, mouseY = -1;
 
     // The timing ring shrinks from 130 to 25 pixels in one second.
     constexpr float ringOuter = 130.0f, ringInner = 25.0f, ringTarget = 60.0f, ringPeriod = 1.0f;
-    constexpr float strongCooldownDuration = 1.0f;
     float ringTime = 0.0f, strongCooldown = 0.0f, missTimer = 0.0f, slowDebuffTimer = 0.0f;
     float effectTimer = 0.0f, magnetRadius = 110.0f;
-    int effectType = 0, greenLevel = 0, pendingUpgrades = 0;
+    int effectType = 0, pendingUpgrades = 0;
 
     WaveSpawner spawner(WORLD_W, WORLD_H);
 
+    WeaponSystem weapons(spawner);
     auto resetGame = [&]() {
         player.pos = { WORLD_W * 0.5f, WORLD_H * 0.5f };
         playerAnimationTime = 0.0f; playerMoving = false; playerFacing = 0;
@@ -103,18 +98,16 @@ int main() {
         playerMaxHp = 100.0f + ui.getBonusMaxHp();
         playerHp = playerMaxHp;
         playerSpeed = 230.0f * ui.getSpeedMultiplier();
-        attackDamage = 18.0f * ui.getDamageMultiplier();
+        build = {};
+        weapons.reset();
+        regenTimer = 0;
 
         level = 1;
         exp = 0;
         expToNext = 30;
-        attackCooldown = 0.55f;
-        attackTimer = 0.0f;
-        showLaser = false;
-        laserVisualTimer = 0.0f;
         magnetRadius = 110.0f;
         ringTime = 0.0f; strongCooldown = missTimer = slowDebuffTimer = effectTimer = 0.0f;
-        greenLevel = pendingUpgrades = effectType = 0;
+        pendingUpgrades = effectType = 0;
         spawner.reset();
         ui.resetRun();
         music.restartBattle();
@@ -164,18 +157,21 @@ int main() {
         }
     };
 
+    auto offerLevel = [&]() { return level - pendingUpgrades + 1; };
+    auto reroll = [&]() {
+        if (pendingUpgrades && build.rerolls) build.deal(offerLevel(), cardRng, true);
+    };
     auto chooseUpgrade = [&](int choice) {
-        if (pendingUpgrades <= 0) return;
-        if (choice == 0) {
-            if (greenLevel >= 3) {
-                playerHp = std::min(playerMaxHp, playerHp + 25.0f);
-            } else {
-                ++greenLevel;
-            }
-        } else if (choice == 1) playerSpeed *= 1.15f;
-        else if (choice == 2) magnetRadius *= 1.40f;
-        else return;
-        --pendingUpgrades;
+        if (pendingUpgrades <= 0 || choice < 0 || choice >= 3) return;
+        auto card = build.cards[choice];
+        build.apply(card);
+        if (card.kind == upgrades::StatUp && card.id == upgrades::Health) {
+            playerMaxHp += 20;
+            playerHp = std::min(playerMaxHp, playerHp + 20);
+        }
+        playerSpeed = 230 * ui.getSpeedMultiplier() * (1 + 0.1f * build.stat[upgrades::Speed]);
+        magnetRadius = 110 * (1 + 0.35f * build.stat[upgrades::Magnet]);
+        if (--pendingUpgrades > 0) build.deal(offerLevel(), cardRng);
     };
 
     al_start_timer(timer);
@@ -192,7 +188,9 @@ int main() {
         } else if (ev.type == ALLEGRO_EVENT_MOUSE_AXES) {
             auto view = viewport();
             if (view[0] > 0) {
-                ui.mouse((ev.mouse.x - view[1]) / view[0], (ev.mouse.y - view[2]) / view[0]);
+                mouseX = (ev.mouse.x - view[1]) / view[0];
+                mouseY = (ev.mouse.y - view[2]) / view[0];
+                ui.mouse(mouseX, mouseY);
             }
         } else if (ev.type == ALLEGRO_EVENT_KEY_DOWN) {
             bool wasDown = keys[ev.keyboard.keycode];
@@ -222,32 +220,33 @@ int main() {
                 std::fill(std::begin(keys), std::end(keys), false);
                 continue;
             }
-            if (ev.keyboard.keycode == ALLEGRO_KEY_R) {
+            if (!pendingUpgrades && ev.keyboard.keycode == ALLEGRO_KEY_R) {
                 resetGame();
                 std::fill(std::begin(keys), std::end(keys), false);
                 keys[ALLEGRO_KEY_R] = true;
             }
             if (!wasDown && pendingUpgrades > 0) {
-                if (ev.keyboard.keycode >= ALLEGRO_KEY_1 && ev.keyboard.keycode <= ALLEGRO_KEY_3)
+                if (ev.keyboard.keycode == ALLEGRO_KEY_TAB) reroll();
+                else if (ev.keyboard.keycode >= ALLEGRO_KEY_1 && ev.keyboard.keycode <= ALLEGRO_KEY_3)
                     chooseUpgrade(ev.keyboard.keycode - ALLEGRO_KEY_1);
             } else if (!wasDown && ev.keyboard.keycode == ALLEGRO_KEY_SPACE && strongCooldown <= 0.0f && missTimer <= 0.0f &&
                        (spawner.getPhase() == GamePhase::SURVIVAL || spawner.getPhase() == GamePhase::BOSS_FIGHT)) {
                 float ringRadius = ringOuter - (ringOuter - ringInner) * ringTime / ringPeriod;
-                float greenTolerance = 6.0f * (1.0f + greenLevel * 0.1f);
+                float greenTolerance = build.tolerance();
                 float ringError = std::abs(ringRadius - ringTarget);
-                if (ringError <= greenTolerance) {
-                    spawner.damageEnemiesInCircle(player.pos, 150.0f, 80.0f * ui.getDamageMultiplier());
-                    ++ui.perfectHits;
-                    effectType = 1; effectTimer = 0.35f; strongCooldown = strongCooldownDuration;
-                    ringTime = 0.0f;
-                } else if (ringError <= 22.0f) {
-                    if (spawner.fireYellowProjectile(player.pos)) {
-                        effectType = 2; effectTimer = 0.35f; strongCooldown = strongCooldownDuration;
-                        ringTime = 0.0f;
+                if (ringError <= 22.0f) {
+                    bool perfect = ringError <= greenTolerance;
+                    if (weapons.strong(perfect, player.pos, build, ui.getDamageMultiplier())) {
+                        if (perfect) ++ui.perfectHits;
+                        effectType = perfect ? 1 : 2;
+                        effectTimer = 0.35f;
+                        strongCooldown = build.cooldown();
+                        ringTime = 0;
                     } else {
                         effectType = 4; effectTimer = 0.5f;
                     }
                 } else {
+                    weapons.miss();
                     missTimer = 0.5f; effectType = 3; effectTimer = 0.5f;
                     ringTime = 0.0f;
                 }
@@ -265,10 +264,8 @@ int main() {
                 if (ui.screen != Screen::PLAYING) {
                     handleUiAction(ui.click(x, y));
                 } else if (pendingUpgrades > 0) {
-                    if (y >= 280 && y <= 420 && x >= 125 && x < 905) {
-                        int choice = static_cast<int>((x - 125) / 260);
-                        if (x - (125 + choice * 260) < 240) chooseUpgrade(choice);
-                    }
+                    if (upgrades::rerollAt(x,y)) reroll();
+                    else chooseUpgrade(upgrades::cardAt(x,y));
                 }
             }
         } else if (ev.type == ALLEGRO_EVENT_TIMER) {
@@ -311,21 +308,11 @@ int main() {
                         player.pos.y = std::clamp(player.pos.y, player.radius, WORLD_H - player.radius);
                     }
 
-                    // 2. 自動攻擊最近敵人
-                    attackTimer -= dt;
-                    if (attackTimer <= 0.0f) {
-                        Vec2 hitPos;
-                        if (spawner.damageClosestEnemy(player.pos, attackRange, attackDamage, &hitPos)) {
-                            attackTimer = attackCooldown;
-                            showLaser = true;
-                            laserStart = player.pos;
-                            laserEnd = hitPos;
-                            laserVisualTimer = 0.08f;
-                        }
-                    }
-                    if (laserVisualTimer > 0.0f) {
-                        laserVisualTimer -= dt;
-                        if (laserVisualTimer <= 0.0f) showLaser = false;
+                    weapons.update(dt, player.pos, build, ui.getDamageMultiplier());
+                    regenTimer += dt;
+                    if (regenTimer >= 5) {
+                        regenTimer -= 5;
+                        playerHp = std::min(playerMaxHp, playerHp + 2 * build.stat[upgrades::Regen]);
                     }
 
                     // 3. 更新波次、怪物與掉落物
@@ -337,7 +324,7 @@ int main() {
                     }
 
                     if (combat.damageToPlayer > 0.0f) {
-                        playerHp -= combat.damageToPlayer;
+                        playerHp -= combat.damageToPlayer * (1 - 0.05f * build.stat[upgrades::Armor]);
                         if (playerHp <= 0.0f) {
                             playerHp = 0.0f;
                             player.isAlive = false;
@@ -345,7 +332,7 @@ int main() {
                         }
                     }
 
-                    if (combat.healGained > 0) {
+                    if (player.isAlive && combat.healGained > 0) {
                         playerHp = std::min(playerMaxHp, playerHp + static_cast<float>(combat.healGained));
                     }
 
@@ -354,9 +341,10 @@ int main() {
                         while (exp >= expToNext) {
                             exp -= expToNext;
                             level++;
-                            expToNext = static_cast<int>(expToNext * 1.35f);
+                            expToNext = 30 + 8 * (level - 1);
                             ++pendingUpgrades;
                         }
+                        if (pendingUpgrades) build.deal(offerLevel(), cardRng);
                     }
 
                     // 4. 檢查是否進入勝利或戰敗結算，並發放局外升級金幣
@@ -412,9 +400,12 @@ int main() {
                 }
 
                 al_draw_rectangle(0, 0, WORLD_W, WORLD_H, al_map_rgb(200, 60, 60), 6.0f);
+                float attackRange = weapons.autoRange(build);
                 al_draw_circle(player.pos.x, player.pos.y, attackRange, al_map_rgba(60, 80, 110, 80), 1.0f);
 
+                weapons.drawGround();
                 spawner.draw();
+                weapons.draw();
 
                 if (ui.showColliders) {
                     al_draw_circle(player.pos.x, player.pos.y, player.radius, al_map_rgb(0, 255, 255), 1.5f);
@@ -437,14 +428,7 @@ int main() {
                     }
                 }
 
-                if (showLaser) {
-                    al_draw_line(laserStart.x, laserStart.y, laserEnd.x, laserEnd.y, al_map_rgb(130, 240, 255), 3.0f);
-                }
-
-                if (effectTimer > 0.0f && effectType == 1)
-                    al_draw_circle(player.pos.x, player.pos.y, 150.0f * (1.0f - effectTimer / 0.35f), al_map_rgb(70, 255, 130), 5.0f);
-
-                float tolerance = 6.0f * (1.0f + greenLevel * 0.1f);
+                float tolerance = build.tolerance();
                 float ringRadius = ringOuter - (ringOuter - ringInner) * ringTime / ringPeriod;
                 al_draw_circle(player.pos.x, player.pos.y, ringTarget, al_map_rgb(40, 100, 75), tolerance * 2.0f);
                 al_draw_circle(player.pos.x, player.pos.y, ringTarget, al_map_rgb(60, 195, 240), 2.0f);
@@ -482,18 +466,9 @@ int main() {
                 al_draw_filled_rectangle(0, 0, SCREEN_W, 32, al_map_rgba(10, 12, 18, 210));
                 al_draw_text(font, al_map_rgb(255, 255, 255), 14, 11, 0, hud);
 
-                if (ui.screen == Screen::PLAYING && pendingUpgrades > 0) {
-                    al_draw_filled_rectangle(0, 0, SCREEN_W, SCREEN_H, al_map_rgba(0, 0, 0, 190));
-                    al_draw_textf(font, al_map_rgb(255, 255, 255), SCREEN_W / 2, 230, ALLEGRO_ALIGN_CENTRE, "LEVEL UP! Choose 1-3 or click (%d remaining)", pendingUpgrades);
-                    const char* names[] = {greenLevel >= 3 ? "GREEN ZONE: MAX (+25 HP)" : "WIDER GREEN +10%", "MOVE SPEED +15%", "MAGNET RANGE +40%"};
-                    for (int i = 0; i < 3; ++i) {
-                        float x = 125.0f + i * 260.0f;
-                        al_draw_filled_rectangle(x, 280, x + 240, 420, al_map_rgb(45, 65, 90));
-                        al_draw_rectangle(x, 280, x + 240, 420, al_map_rgb(180, 220, 255), 2);
-                        al_draw_textf(font, al_map_rgb(255, 255, 255), x + 120, 310, ALLEGRO_ALIGN_CENTRE, "%d", i + 1);
-                        al_draw_text(font, al_map_rgb(255, 255, 255), x + 120, 350, ALLEGRO_ALIGN_CENTRE, names[i]);
-                    }
-                }
+                upgrades::drawBuild(font,build,weapons.readyCombo(),weapons.perfectCount());
+                if (ui.screen == Screen::PLAYING && pendingUpgrades > 0)
+                    upgrades::drawCards(font,build,offerLevel(),pendingUpgrades,mouseX,mouseY);
             }
 
             bool fullscreen = (al_get_display_flags(display) & ALLEGRO_FULLSCREEN_WINDOW) != 0;

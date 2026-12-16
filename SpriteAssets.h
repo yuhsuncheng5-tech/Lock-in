@@ -7,7 +7,8 @@
 
 // CC0 sprites are loaded once and shared by all instances.
 struct SpriteAssets {
-    static constexpr int types = 3, directions = 4, frames = 4;
+    enum Asset { Hero, Skeleton, Monster, types };
+    static constexpr int directions = 4, frames = 4;
     enum SlimeAction { WALK, HURT, ATTACK, IDLE, SLIME_ACTION_COUNT };
     std::array<std::array<std::array<ALLEGRO_BITMAP*, frames>, directions>, types> images{};
     ALLEGRO_BITMAP* slime = nullptr;
@@ -18,7 +19,9 @@ struct SpriteAssets {
         const char* dirs[] = {"down", "up", "right", "right"};
         for (int t = 0; t < types; ++t) for (int d = 0; d < directions; ++d) for (int f = 0; f < frames; ++f) {
             char path[256];
-            std::snprintf(path, sizeof(path), "assets/cc0/%s/idle_%s (%d).png", names[t], dirs[d], f + 1);
+            // Skeleton's full profile hides both eyes. Use the three-quarter view on either side.
+            const char* pose = (t == Skeleton && d >= 2) ? "down_right" : dirs[d];
+            std::snprintf(path, sizeof(path), "assets/cc0/%s/idle_%s (%d).png", names[t], pose, f + 1);
             images[t][d][f] = al_load_bitmap(path);
         }
         slime = al_load_bitmap("assets/cc0/slime.png");
@@ -32,24 +35,20 @@ struct SpriteAssets {
         }
     }
     bool drawHero(float time, float x, float y, float size, bool moving, int facing) const {
-        return drawAsset(0, facing, time, x, y, size, moving);
+        return drawAsset(Hero, facing, time, x, y, size, moving);
     }
     bool drawSlime(SlimeAction action, int direction, int frame, float x, float y, float size) const {
         if (!slime || al_get_bitmap_width(slime) != 64 || al_get_bitmap_height(slime) != 128 || direction < 0 || direction >= 4) return false;
         // The CC0 pack has two movement frames per direction, but no separate attack/hurt sheets.
-        const int rowMap[] = {0, 2, 1, 3};
+        // Game directions: down, up, left, right. Sheet rows: down, right, up, left.
+        const int rowMap[] = {0, 2, 3, 1};
         int selected = (frame / 2) % 2;
         ALLEGRO_COLOR tint = action == HURT ? al_map_rgb(255, 140, 140) : al_map_rgb(255, 255, 255);
         al_draw_tinted_scaled_bitmap(slime, tint, selected * 32, rowMap[direction] * 32, 32, 32,
                                      x - size * 0.5f, y - size * 0.5f, size, size, 0);
         return true;
     }
-    bool draw(int type, int dir, float time, float x, float y, float size, bool moving) const {
-        // Existing enemy type mapping: wolf -> skeleton; knight/caveman/boss -> monster.
-        int assetType = type == 1 ? 1 : 2;
-        return drawAsset(assetType, dir, time, x, y, size, moving);
-    }
-    bool drawAsset(int assetType, int dir, float time, float x, float y, float size, bool moving) const {
+    bool drawAsset(Asset assetType, int dir, float time, float x, float y, float size, bool moving) const {
         if (dir < 0 || dir >= directions) return false;
         int frame = static_cast<int>(time * (moving ? 8.0f : 5.0f)) % frames;
         ALLEGRO_BITMAP* image = images[assetType][dir][frame];

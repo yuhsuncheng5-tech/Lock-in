@@ -6,7 +6,6 @@
 // 敵人類型
 enum class EnemyType {
     NORMAL,   // 基礎小怪：穩定朝玩家移動並近戰揮擊
-    FAST,     // 快速怪：血量較低但移動速度快
     TANK,     // 坦克怪：高血量、體型大、移動較慢
     CHARGER,  // 衝刺怪：追蹤 -> 紅色預警線蓄力 -> 高速衝刺 -> 硬直恢復
     RANGED,   // 遠程法師怪：射程內蓄力施法 -> 發射減速法球 -> 冷卻拉開
@@ -43,6 +42,7 @@ public:
 
     // 狀態與碰撞查詢
     bool isAlive() const { return hp > 0.0f; }
+    float getHp() const { return hp; }
     bool isBoss() const { return type == EnemyType::BOSS; }
     EnemyType getType() const { return type; }
     std::uint64_t getId() const { return id; }
@@ -54,6 +54,12 @@ public:
     CircleCollider getCollider() const { return { pos, radius }; }
 
 private:
+    friend class WeaponSystem;
+    float slow = 0, slowTime = 0, stun = 0, frozen = 0, vulnerability = 0;
+    float burnNext = 0, burnDamage = 0, orbitDelay = 0;
+    int burnTicks = 0, frostHits = 0, shards = 0;
+    int fireSpread = 0;
+    float marked = 0;
     inline static std::uint64_t nextId = 1;
     std::uint64_t id = nextId++;
     EnemyType type;

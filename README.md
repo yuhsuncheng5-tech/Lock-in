@@ -21,7 +21,8 @@ Run from the project root so the game can find `assets/cc0/`.
 - Press Escape to pause or resume. Restart begins a new run; Quit/Exit returns to the main menu.
 - F11 or Alt+Enter toggles fullscreen. Settings includes a collision-box overlay.
 - Fullscreen and collision overlay preferences are saved locally in `lockin_settings.cfg`.
-- During a level-up, choose an upgrade with the mouse or keys 1-3; Escape pauses without losing the selection.
+- During a level-up, choose with the mouse or keys 1-3. Tab rerolls the cards twice per run. Escape pauses without losing the selection.
+- Try Fireball with 3 at level 2, then 1 at level 3 for a second projectile. Space on a perfect timing fires both. See [Report.md](Report.md) for all forms, upgrades, and combos.
 
 ## Art credits
 

@@ -1,5 +1,7 @@
 *.exe
 *.o
+/lock-in
+/lock-in-music
 /lockin_settings.cfg
 /lockin_meta.cfg
 /assets/third_party/craftpix_slimes/

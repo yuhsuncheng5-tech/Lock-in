@@ -4,14 +4,6 @@
 #include "DropItem.h"
 #include <vector>
 
-// 黃色投射物武器強化參數（供隊友升級系統串接，預設皆為 0 級）
-struct ProjectileUpgrade {
-    int pierceCount = 0;          // 額外穿透敵人次數
-    int splitCount = 0;           // 首次命中時分裂出的額外子彈數量
-    float explosionRadius = 0.0f; // 命中時的範圍爆炸半徑（0 代表無爆炸）
-    float explosionDamage = 25.0f;
-};
-
 class WaveSpawner {
 public:
     WaveSpawner(float screenWidth, float screenHeight);
@@ -39,9 +31,6 @@ public:
     int damageEnemiesInCircle(Vec2 center, float radius, float damage);
     int damageEnemiesInSector(Vec2 origin, float radius, float damage, Vec2* outDirection = nullptr);
 
-    // 支援武器升級組合（穿透／分裂／爆炸），預設參數與舊版完全相容
-    bool fireYellowProjectile(Vec2 origin, float targetRange = 500.0f, const ProjectileUpgrade& upgrade = {});
-
     // 單體最近目標傷害（適合自動射擊子彈）
     bool damageClosestEnemy(Vec2 origin, float maxRange, float damage, Vec2* outHitPos = nullptr);
 
@@ -57,10 +46,10 @@ public:
     void notifyPlayerDied() { phase = GamePhase::GAME_OVER; }
 
 private:
+    friend class WeaponSystem;
     void spawnWaveEnemy(const PlayerSnapshot& player);
     void spawnBoss(const PlayerSnapshot& player);
     void onEnemyKilled(const Enemy& enemy);
-    void updateProjectiles(float dt);
     Vec2 getRandomOffscreenPos(const PlayerSnapshot& player) const;
 
     float screenW;
@@ -88,23 +77,7 @@ private:
         float damage;
     };
     std::vector<EnemyProjectile> enemyProjectiles;
+    struct Impact { Vec2 pos; float life; };
+    std::vector<Impact> impacts;
     void updateEnemyProjectiles(float dt, const PlayerSnapshot& player, FrameCombatResult& result);
-    struct Projectile {
-        Vec2 pos;
-        Vec2 direction;
-        float remaining;
-        float trailTimer;
-        float damage = 40.0f;
-        int pierceLeft = 0;
-        int splitCount = 0;
-        float explosionRadius = 0.0f;
-        float explosionDamage = 25.0f;
-        std::vector<std::uint64_t> hitHistory;
-    };
-    struct Particle { Vec2 pos; Vec2 velocity; float life; };
-    struct Ripple { Vec2 pos; float life; float maxRadius = 63.0f; };
-
-    std::vector<Projectile> projectiles;
-    std::vector<Particle> particles;
-    std::vector<Ripple> ripples;
 };

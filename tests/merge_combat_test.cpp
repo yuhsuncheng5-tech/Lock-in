@@ -45,7 +45,7 @@ int main() {
     std::vector<Enemy> enemies;
     enemies.emplace_back(EnemyType::NORMAL, Vec2{0, 0});
     auto firstId = enemies.front().getId();
-    for (int i = 0; i < 100; ++i) enemies.emplace_back(EnemyType::FAST, Vec2{0, 0});
+    for (int i = 0; i < 100; ++i) enemies.emplace_back(EnemyType::CHARGER, Vec2{0, 0});
     assert(enemies.front().getId() == firstId);
     assert(enemies.back().getId() != firstId);
 }
