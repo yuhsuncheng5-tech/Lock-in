@@ -21,6 +21,7 @@ void WaveSpawner::reset() {
     enemies.clear();
     drops.clear();
     projectiles.clear();
+    enemyProjectiles.clear();
     particles.clear();
     ripples.clear();
 }
@@ -87,6 +88,16 @@ WaveSpawner::FrameCombatResult WaveSpawner::update(float dt, const PlayerSnapsho
 
         result.damageToPlayer += enemy.update(dt, player);
 
+        Vec2 castOrigin, castDir;
+        if (enemy.consumeProjectileRequest(castOrigin, castDir)) {
+            enemyProjectiles.push_back({
+                castOrigin,
+                {castDir.x * 290.0f, castDir.y * 290.0f},
+                560.0f,
+                10.0f
+            });
+        }
+
         if (enemy.isBoss()) {
             int currentBossPhase = enemy.getBossPhase();
             if (currentBossPhase > lastBossPhase) {
@@ -116,7 +127,7 @@ WaveSpawner::FrameCombatResult WaveSpawner::update(float dt, const PlayerSnapsho
         float dy = player.pos.y - arenaCenter.y;
         float dist = std::sqrt(dx * dx + dy * dy);
         if (dist > arenaRadius) {
-            result.damageToPlayer += 18.0f * dt; // 走出紅色安全圈外每秒扣 18 HP
+            result.damageToPlayer += 18.0f * dt;
         }
     }
 
@@ -124,6 +135,9 @@ WaveSpawner::FrameCombatResult WaveSpawner::update(float dt, const PlayerSnapsho
         std::remove_if(enemies.begin(), enemies.end(), [](const Enemy& e) { return !e.isAlive(); }),
         enemies.end()
     );
+
+    // 2.5 更新遠程法師減速法術彈
+    updateEnemyProjectiles(dt, player, result);
 
     // 3. 更新掉落物磁吸與撿取
     for (auto& drop : drops) {
@@ -148,7 +162,6 @@ WaveSpawner::FrameCombatResult WaveSpawner::update(float dt, const PlayerSnapsho
 }
 
 void WaveSpawner::draw() const {
-    // 若開啟 Boss 最後 1/3 縮圈，先在地板上畫出紅色危險邊界圈
     if (arenaShrinking && phase == GamePhase::BOSS_FIGHT) {
         al_draw_circle(arenaCenter.x, arenaCenter.y, arenaRadius + 120.0f, al_map_rgba(180, 30, 30, 35), 240.0f);
         al_draw_circle(arenaCenter.x, arenaCenter.y, arenaRadius, al_map_rgb(245, 55, 55), 5.0f);
@@ -170,6 +183,10 @@ void WaveSpawner::draw() const {
         al_draw_filled_circle(projectile.pos.x, projectile.pos.y, 9.0f, al_map_rgb(255, 185, 30));
         al_draw_filled_circle(projectile.pos.x, projectile.pos.y, 5.0f, al_map_rgb(255, 245, 150));
     }
+    for (const auto& ep : enemyProjectiles) {
+        al_draw_filled_circle(ep.pos.x, ep.pos.y, 8.0f, al_map_rgb(165, 65, 245));
+        al_draw_filled_circle(ep.pos.x, ep.pos.y, 4.0f, al_map_rgb(235, 195, 255));
+    }
     for (const auto& ripple : ripples) {
         float progress = 1.0f - ripple.life / 0.3f;
         float fade = std::max(0.0f, ripple.life / 0.3f);
@@ -183,6 +200,36 @@ void WaveSpawner::drawColliders() const {
         CircleCollider c = enemy.getCollider();
         al_draw_circle(c.center.x, c.center.y, c.radius, al_map_rgb(255, 90, 220), 1.5f);
     }
+}
+
+void WaveSpawner::updateEnemyProjectiles(float dt, const PlayerSnapshot& player, FrameCombatResult& result) {
+    constexpr float epRadius = 8.0f;
+    for (auto& ep : enemyProjectiles) {
+        float dx = ep.velocity.x * dt;
+        float dy = ep.velocity.y * dt;
+        ep.pos.x += dx;
+        ep.pos.y += dy;
+        ep.remaining -= std::hypot(dx, dy);
+
+        CircleCollider epCol{ep.pos, epRadius};
+        if (epCol.overlaps({player.pos, player.radius})) {
+            result.damageToPlayer += ep.damage;
+            result.slowDebuffApplied = true;
+            ep.remaining = 0.0f;
+            ripples.push_back({player.pos, 0.3f, 52.0f});
+        }
+
+        if (ep.pos.x < -epRadius || ep.pos.x > screenW + epRadius ||
+            ep.pos.y < -epRadius || ep.pos.y > screenH + epRadius) {
+            ep.remaining = 0.0f;
+        }
+    }
+
+    enemyProjectiles.erase(
+        std::remove_if(enemyProjectiles.begin(), enemyProjectiles.end(),
+                       [](const EnemyProjectile& ep) { return ep.remaining <= 0.0f; }),
+        enemyProjectiles.end()
+    );
 }
 
 bool WaveSpawner::fireYellowProjectile(Vec2 origin, float targetRange, const ProjectileUpgrade& upgrade) {
@@ -405,13 +452,15 @@ void WaveSpawner::spawnWaveEnemy(const PlayerSnapshot& player) {
     if (elapsedTime < 25.0f) {
         chosenType = (roll < 80) ? EnemyType::NORMAL : EnemyType::FAST;
     } else if (elapsedTime < 75.0f) {
-        if (roll < 50) chosenType = EnemyType::NORMAL;
-        else if (roll < 75) chosenType = EnemyType::FAST;
-        else chosenType = EnemyType::CHARGER;
-    } else {
-        if (roll < 35) chosenType = EnemyType::NORMAL;
+        if (roll < 40) chosenType = EnemyType::NORMAL;
         else if (roll < 60) chosenType = EnemyType::FAST;
-        else if (roll < 85) chosenType = EnemyType::CHARGER;
+        else if (roll < 80) chosenType = EnemyType::CHARGER;
+        else chosenType = EnemyType::RANGED;
+    } else {
+        if (roll < 25) chosenType = EnemyType::NORMAL;
+        else if (roll < 45) chosenType = EnemyType::FAST;
+        else if (roll < 65) chosenType = EnemyType::CHARGER;
+        else if (roll < 85) chosenType = EnemyType::RANGED;
         else chosenType = EnemyType::TANK;
     }
 

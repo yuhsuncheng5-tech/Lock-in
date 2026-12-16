@@ -13,15 +13,19 @@ int main() {
     al_set_target_bitmap(canvas);
 
     GameUI ui;
-    assert(ui.screen == Screen::MENU && ui.optionCount() == 4);
-    assert(ui.click(500, 310) == UiAction::START);
+    assert(ui.screen == Screen::MENU && ui.optionCount() == 5);
+    assert(ui.click(500, 280) == UiAction::START);
+    ui.gold = 100;
+    ui.setScreen(Screen::UPGRADES);
+    ui.click(500, 270);
+    assert(ui.metaHpLv == 1 && ui.gold == 50 && ui.getBonusMaxHp() == 20.0f);
     ui.setScreen(Screen::PAUSED);
     assert(ui.key(ALLEGRO_KEY_ENTER) == UiAction::RESUME);
-    assert(ui.click(500, 365) == UiAction::RESTART);
-    assert(ui.click(500, 425) == UiAction::MENU);
+    assert(ui.click(500, 330) == UiAction::RESTART);
+    assert(ui.click(500, 385) == UiAction::MENU);
     ui.setScreen(Screen::SETTINGS);
-    assert(ui.click(500, 365) == UiAction::COLLIDERS);
-    assert(ui.click(500, 310) == UiAction::FULLSCREEN);
+    assert(ui.click(500, 330) == UiAction::COLLIDERS);
+    assert(ui.click(500, 280) == UiAction::FULLSCREEN);
     ui.setScreen(Screen::PLAYING);
     std::vector<Enemy> enemies;
     enemies.emplace_back(EnemyType::NORMAL, Vec2{20, 20});
