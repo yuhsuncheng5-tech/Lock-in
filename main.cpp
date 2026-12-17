@@ -7,11 +7,21 @@
 #include <ctime>
 #include <algorithm>
 #include <array>
+#include <vector>
 #include "CombatInterface.h"
 #include "WaveSpawner.h"
 #include "SpriteAssets.h"
 #include "GameUI.h"
 #include "Music.h"
+
+struct GroundProp {
+    float x, y, r;
+    bool glowing;
+};
+
+struct DustParticle {
+    float x, y, life, maxLife, r;
+};
 
 int main() {
     std::srand(static_cast<unsigned int>(std::time(nullptr)));
@@ -61,6 +71,22 @@ int main() {
     al_register_event_source(queue, al_get_keyboard_event_source());
     al_register_event_source(queue, al_get_mouse_event_source());
 
+    // 預先生成 260 個固定在地圖上的碎石/微光參考物（目前繪製已註解）
+    std::vector<GroundProp> groundProps;
+    groundProps.reserve(260);
+    for (int i = 0; i < 260; ++i) {
+        GroundProp p;
+        p.x = 40.0f + static_cast<float>(std::rand() % static_cast<int>(WORLD_W - 80.0f));
+        p.y = 40.0f + static_cast<float>(std::rand() % static_cast<int>(WORLD_H - 80.0f));
+        p.glowing = (i % 7 == 0);
+        p.r = p.glowing ? (3.5f + static_cast<float>(std::rand() % 3)) : (2.0f + static_cast<float>(std::rand() % 4));
+        groundProps.push_back(p);
+    }
+
+    // 腳底移動塵土粒子
+    std::vector<DustParticle> dustParticles;
+    float dustSpawnTimer = 0.0f;
+
     // --- 玩家數值（套用局外升級加成） ---
     PlayerSnapshot player;
     float playerAnimationTime = 0.0f;
@@ -98,6 +124,9 @@ int main() {
         playerAnimationTime = 0.0f; playerMoving = false; playerFaceLeft = false;
         player.radius = 18.0f;
         player.isAlive = true;
+
+        dustParticles.clear();
+        dustSpawnTimer = 0.0f;
 
         // 套用局外升級永久屬性
         playerMaxHp = 100.0f + ui.getBonusMaxHp();
@@ -300,12 +329,32 @@ int main() {
                     playerMoving = moveX != 0.0f || moveY != 0.0f;
                     playerAnimationTime += dt;
                     if (moveX != 0.0f) playerFaceLeft = moveX < 0.0f;
-                    if (moveX != 0.0f || moveY != 0.0f) {
+                    if (playerMoving) {
                         float len = std::sqrt(moveX * moveX + moveY * moveY);
                         player.pos.x += (moveX / len) * playerSpeed * dt;
                         player.pos.y += (moveY / len) * playerSpeed * dt;
                         player.pos.x = std::clamp(player.pos.x, player.radius, WORLD_W - player.radius);
                         player.pos.y = std::clamp(player.pos.y, player.radius, WORLD_H - player.radius);
+
+                        // 產生腳底移動塵土粒子
+                        dustSpawnTimer -= dt;
+                        if (dustSpawnTimer <= 0.0f) {
+                            dustSpawnTimer = 0.06f;
+                            float ox = static_cast<float>((std::rand() % 13) - 6);
+                            float oy = 14.0f + static_cast<float>((std::rand() % 7) - 3);
+                            dustParticles.push_back({ player.pos.x + ox, player.pos.y + oy, 0.35f, 0.35f, 5.5f });
+                        }
+                    }
+
+                    // 更新塵土粒子生命週期
+                    for (size_t i = 0; i < dustParticles.size(); ) {
+                        dustParticles[i].life -= dt;
+                        if (dustParticles[i].life <= 0.0f) {
+                            dustParticles[i] = dustParticles.back();
+                            dustParticles.pop_back();
+                        } else {
+                            ++i;
+                        }
                     }
 
                     // 2. 自動攻擊最近敵人
@@ -392,24 +441,57 @@ int main() {
                 al_translate_transform(&transform, view[1], view[2]);
                 al_use_transform(&transform);
 
-                al_draw_filled_rectangle(0, 0, WORLD_W, WORLD_H, al_map_rgb(22, 26, 36));
+                // 棋盤格地板（明暗交錯，大幅強化移動時的相對位移感）
+                const float tileSize = 80.0f;
+                int startCol = std::max(0, static_cast<int>(std::floor(camX / tileSize)));
+                int endCol   = std::min(static_cast<int>(WORLD_W / tileSize) - 1, static_cast<int>(std::ceil((camX + SCREEN_W) / tileSize)));
+                int startRow = std::max(0, static_cast<int>(std::floor(camY / tileSize)));
+                int endRow   = std::min(static_cast<int>(WORLD_H / tileSize) - 1, static_cast<int>(std::ceil((camY + SCREEN_H) / tileSize)));
 
-                const float gridStep = 80.0f;
-                float startX = std::max(0.0f, std::floor(camX / gridStep) * gridStep);
-                float endX   = std::min(WORLD_W, camX + SCREEN_W + gridStep);
-                float startY = std::max(0.0f, std::floor(camY / gridStep) * gridStep);
-                float endY   = std::min(WORLD_H, camY + SCREEN_H + gridStep);
+                ALLEGRO_COLOR tileDark  = al_map_rgb(24, 29, 41);
+                ALLEGRO_COLOR tileLight = al_map_rgb(33, 40, 56);
+                for (int r = startRow; r <= endRow; ++r) {
+                    for (int c = startCol; c <= endCol; ++c) {
+                        float x = c * tileSize;
+                        float y = r * tileSize;
+                        al_draw_filled_rectangle(x, y, x + tileSize, y + tileSize, ((r + c) % 2 == 0) ? tileDark : tileLight);
+                    }
+                }
 
-                ALLEGRO_COLOR gridColor = al_map_rgb(32, 38, 52);
-                for (float gx = startX; gx <= endX; gx += gridStep) {
-                    al_draw_line(gx, startY, gx, endY, gridColor, 1.0f);
-                }
-                for (float gy = startY; gy <= endY; gy += gridStep) {
-                    al_draw_line(startX, gy, endX, gy, gridColor, 1.0f);
-                }
+                // 每 400px 畫一個十字定位準星
+                /*ALLEGRO_COLOR crossColor = al_map_rgba(120, 160, 210, 90);
+                for (float mx = 400.0f; mx < WORLD_W; mx += 400.0f) {
+                    for (float my = 400.0f; my < WORLD_H; my += 400.0f) {
+                        if (mx >= camX - 20.0f && mx <= camX + SCREEN_W + 20.0f &&
+                            my >= camY - 20.0f && my <= camY + SCREEN_H + 20.0f) {
+                            al_draw_line(mx - 12.0f, my, mx + 12.0f, my, crossColor, 2.0f);
+                            al_draw_line(mx, my - 12.0f, mx, my + 12.0f, crossColor, 2.0f);
+                        }
+                    }
+                }*/
+
+                /* 地面固定參考物（碎石與微弱符文點）
+                for (const auto& p : groundProps) {
+                    if (p.x >= camX - 20.0f && p.x <= camX + SCREEN_W + 20.0f &&
+                        p.y >= camY - 20.0f && p.y <= camY + SCREEN_H + 20.0f) {
+                        if (p.glowing) {
+                            al_draw_filled_circle(p.x, p.y, p.r * 1.8f, al_map_rgba(80, 180, 220, 35));
+                            al_draw_filled_circle(p.x, p.y, p.r * 0.7f, al_map_rgba(130, 220, 255, 130));
+                        } else {
+                            al_draw_filled_circle(p.x, p.y, p.r, al_map_rgb(48, 56, 76));
+                        }
+                    }
+                }*/
 
                 al_draw_rectangle(0, 0, WORLD_W, WORLD_H, al_map_rgb(200, 60, 60), 6.0f);
                 al_draw_circle(player.pos.x, player.pos.y, attackRange, al_map_rgba(60, 80, 110, 80), 1.0f);
+
+                // 腳底移動塵土粒子
+                for (const auto& d : dustParticles) {
+                    float t = d.life / d.maxLife;
+                    unsigned char alpha = static_cast<unsigned char>(140 * t);
+                    al_draw_filled_circle(d.x, d.y, d.r * t, al_map_rgba(190, 210, 235, alpha));
+                }
 
                 spawner.draw();
 
@@ -457,7 +539,7 @@ int main() {
                 if (strongCooldown > 0.0f) al_draw_textf(font, al_map_rgb(255, 255, 255), player.pos.x, player.pos.y + 75, ALLEGRO_ALIGN_CENTRE, "CD %.1f", strongCooldown);
             }
 
-            // === 階段 2：重置攝影機，繪製固定在螢幕上的 HUD、升級選單與 GameUI 畫面 ===
+            // === 階段 2：重置攝影機，繪製固定在螢幕上的 HUD、小地圖、升級選單與 GameUI 畫面 ===
             al_identity_transform(&transform);
             al_scale_transform(&transform, view[0], view[0]);
             al_translate_transform(&transform, view[1], view[2]);
@@ -478,6 +560,30 @@ int main() {
 
                 al_draw_filled_rectangle(0, 0, SCREEN_W, 32, al_map_rgba(10, 12, 18, 210));
                 al_draw_text(font, al_map_rgb(255, 255, 255), 14, 11, 0, hud);
+
+                // 右上角半透明迷你雷達（Minimap）
+                const float mapSize = 120.0f;
+                const float mapX = SCREEN_W - mapSize - 14.0f;
+                const float mapY = 44.0f;
+                const float mapScaleX = mapSize / WORLD_W;
+                const float mapScaleY = mapSize / WORLD_H;
+
+                al_draw_filled_rectangle(mapX, mapY, mapX + mapSize, mapY + mapSize, al_map_rgba(12, 16, 24, 180));
+                al_draw_rectangle(mapX, mapY, mapX + mapSize, mapY + mapSize, al_map_rgb(100, 130, 170), 1.5f);
+
+                for (const auto& e : spawner.getEnemies()) {
+                    if (e.isAlive()) {
+                        auto c = e.getCollider();
+                        float ex = mapX + c.center.x * mapScaleX;
+                        float ey = mapY + c.center.y * mapScaleY;
+                        al_draw_filled_circle(ex, ey, 2.0f, al_map_rgb(240, 80, 80));
+                    }
+                }
+                if (player.isAlive) {
+                    float px = mapX + player.pos.x * mapScaleX;
+                    float py = mapY + player.pos.y * mapScaleY;
+                    al_draw_filled_circle(px, py, 3.0f, al_map_rgb(70, 255, 160));
+                }
 
                 if (ui.screen == Screen::PLAYING && pendingUpgrades > 0) {
                     al_draw_filled_rectangle(0, 0, SCREEN_W, SCREEN_H, al_map_rgba(0, 0, 0, 190));
