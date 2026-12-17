@@ -4,7 +4,9 @@
 
 ## 1. 試玩與操作
 
-從專案根目錄依 [README](README.md) 編譯並執行 `./lock-in`。WASD 或方向鍵移動，Space 判定節奏，Esc 暫停或繼續。升級時以滑鼠或 1、2、3 選卡，Tab 或 Reroll 按鈕重新抽選，每局共兩次。進入選牌畫面時，戰鬥、地面效果、灼燒、節奏與音樂暫停。Esc 可再進暫停畫面並保留待選卡。
+選擇 New Run 直接進入難度設定，可用左右鍵或點擊每列的左右兩側調整出怪頻率、敵人血量和攻擊倍率。每關擊敗 Boss 後可以先買升級，或存檔回主選單。第三關勝利會結算整趟挑戰。詳見[關卡與存檔規則](CampaignPlan.md)。
+
+從專案根目錄依 [README](README.md) 編譯並執行 `./lock-in`。WASD 或方向鍵移動，Space 判定節奏，Esc 暫停或繼續。升級時以滑鼠或 1、2、3 選卡，Tab 或 Reroll 按鈕重新抽選，第一關兩次，之後每關補一次至多兩次，商店另可購買一次。進入選牌畫面時，戰鬥、地面效果、灼燒、節奏與音樂暫停。Esc 可再進暫停畫面並保留待選卡。
 
 **最快試玩路線**　不重抽時，Lv.2 選 3 把綠色衝擊波改為火焰彈，Lv.3 選 1 增加一顆。等敵人進入 500 px 內，對準目標環按 Space，觀察兩顆火焰彈與地面火焰。重新開局後改選 2、1，便能用黃色判定發射兩顆分裂彈，綠色仍保留衝擊波。
 
@@ -41,7 +43,7 @@ flowchart TD
     Next -->|無| Play
 ```
 
-**局外與局內**　主選單 Upgrades 使用戰後金幣，生命、基礎攻擊與速度各最多五級，分別每級 +20、+15%、+8%，保存在 `lockin_meta.cfg`。本局的卡片、火焰、子彈、連擊與重抽額度在重新開局時重置。局外與局內傷害倍率相乘，同類局內加成採加法。
+**局外與局內**　主選單 Upgrades 使用戰後金幣，生命、基礎攻擊與速度各最多五級，分別每級 +20、+15%、+8%，保存在 `lockin_campaign.cfg`。本局的卡片、火焰、子彈、連擊與重抽額度在重新開局時重置。局外與局內傷害倍率相乘，同類局內加成採加法。
 
 | 數值卡 | 每級效果 | 上限 |
 |---|---|---:|
@@ -168,7 +170,7 @@ stateDiagram-v2
 - Lv.3 首張為剛選型態的第一項專屬提升，重抽仍保證有該型態的強化。
 - Lv.4 起通常各提供一張數值、改招與強化卡。每五級第一張優先提供節奏強化。Lv.6 起第二張有一半機率改為專屬強化。
 - 滿級或未裝備技能的強化不入池。若某類已無可選項目，從其餘有效卡補足，不重複。一次拾取連升多級時會逐次重算卡池。
-- 從等級 L 升下一級需要 30 + 8 × (L − 1) EXP。由 Lv.1 至 Lv.15 共需 1,148 EXP，至 Lv.20 共需 1,938 EXP。希望在 150 秒 Boss 出場前落在 Lv.15～20，仍需依實玩擊殺與拾取率調整。
+- 從等級 L 升下一級需要 30 + 8 × (L − 1) EXP。由 Lv.1 至 Lv.15 共需 1,148 EXP，至 Lv.20 共需 1,938 EXP。每關生存 90 秒後 Boss 出場，限時 90 秒。第 45 秒起坦克加入生怪池，第 72 秒後每波兩隻。
 
 ## 7. 物件導向架構
 
@@ -185,7 +187,10 @@ classDiagram
     Game *-- GameUI
     Game *-- Music
     Game *-- SpriteAssets
+    GameUI *-- StageConfig
     GameUI *-- SaveData
+    SaveData *-- Checkpoint
+    WaveSpawner *-- StageConfig
     Player *-- Build
     WeaponSystem --> WaveSpawner : 查詢目標與結算傷害
     WaveSpawner *-- "0..*" Enemy
@@ -210,7 +215,7 @@ classDiagram
 | [Player](player/Player.cpp) 和 [TimingRing](player/TimingRing.cpp) | 玩家管理移動、生命、回血、經驗與待選卡數。圓圈獨立管理縮圈、減速、判定與冷卻。敵人只讀取 [PlayerSnapshot](core/CombatInterface.h) 的位置、半徑與存活狀態。 |
 | [Build](upgrades/UpgradeSystem.h) 和 [UpgradeUI](ui/UpgradeUI.h) | 資料表定義 9 種數值、15 種型態、58 項專屬強化。抽卡與套用效果在 [UpgradeSystem.cpp](upgrades/UpgradeSystem.cpp)，介面負責顯示卡片、重抽與命中區域。 |
 | [WaveSpawner](enemies/WaveSpawner.cpp) 和 [DropItem](items/DropItem.cpp) | 管理生怪、敵方投射物、Boss 階段、擊殺與拾取。武器透過 `dealDamage()` 結算擊殺，透過 `displace()` 移動敵人。 |
-| [GameUI](ui/GameUI.cpp) 和 [SaveData](core/SaveData.cpp) | UI 管理選單、暫停彩蛋、回放與單局獎勵。存檔類別處理購買、永久加成與檔案讀寫，沿用 `lockin_meta.cfg` 和 `lockin_settings.cfg` 原本的欄位順序。 |
+| [GameUI](ui/GameUI.cpp) 和 [SaveData](core/SaveData.cpp) | [選單](ui/Menu.cpp) 共用按鈕定義，UI 管理[史萊姆跳躍](ui/PauseSlime.cpp)與戰敗回放。SaveData 管理金幣、限購與存檔，舊 `lockin_meta.cfg` 可直接匯入。 |
 | [Music](resources/Music.h) 和 [SpriteAssets](resources/SpriteAssets.h) | 由 Game 持有。所有角色共用一份貼圖，繪製時以唯讀參考傳入。資源物件禁止複製，離開作用域時自動釋放。Game 在銷毀視窗前先清除貼圖。 |
 
 ### 7.2 敵人繼承、多型與狀態機
@@ -274,14 +279,14 @@ make trace
 ./lock-in
 ```
 
-`make run` 也能一次完成編譯和啟動。建置檔放在 `build/`，執行檔維持 `lock-in`。測試透過 Makefile 在暫存目錄執行會讀寫存檔的程式，避免覆寫遊戲進度。
+`make run` 也能一次完成編譯和啟動。建置檔放在 `build/`，執行檔維持 `lock-in`。UI 測試自行建立暫存目錄讀寫存檔，避免覆寫遊戲進度。
 
 | 測試 | 本次結果與檢查內容 |
 |---|---|
 | [player_test](tests/player_test.cpp) | 通過。圓圈三種判定、無目標、冷卻、減速、斜向速度、連升兩級、死亡與重開 |
 | [merge_combat_test](tests/merge_combat_test.cpp) | 通過。自然與強制 Boss 出場、既有敵人保留、衝刺、Boss 階段及敵人 ID |
 | [upgrades_test](tests/upgrades_test.cpp) | 通過。抽卡、重抽、換裝保存、分裂、火焰到期、震波、連擊與 125 種配裝 |
-| [game_ui_test](tests/game_ui_test.cpp) | 通過。選單點擊、鍵盤操作、記憶體畫布、缺圖備援、存檔回讀與防止重複發獎 |
+| [game_ui_test](tests/game_ui_test.cpp) | 通過。選單點擊、鍵盤操作、記憶體畫布、缺圖備援、存檔回讀與防止重複發獎、三關續玩、備份復原與總結算 |
 | [sprite_assets_test](tests/sprite_assets_test.cpp) | 通過。各方向動畫幀及史萊姆圖集尺寸 |
 | [music_test](tests/music_test.cpp) | 通過。平靜版、戰鬥版、暫停與重播。此測試需要可用的音訊裝置 |
 
@@ -289,7 +294,9 @@ make trace
 
 以本機還原點 `0e13a54` 為基準，在同一個 WSL 環境執行 [combat_trace.cpp](tests/combat_trace.cpp) 的相同情境，原版以值物件讀取敵人，新版透過指標讀取。每種配裝固定亂數種子，玩家站在地圖中央，模擬 1,200 幀，每 61 幀交替觸發黃、綠攻擊，第 850 幀強制進入 Boss 戰。每幀記錄擊殺、受傷、拾取、減速與投射物數量，每十幀記錄敵人類型、座標、生命值和 AI 狀態。
 
-兩版各產生 **197,083 行**，以 `cmp` 逐位元組比對一致。`make trace` 可重建目前版本的 `build/combat.trace` 並印出 SHA-256。本次基準值為 `d3b2d22b1e5297c40e88d879892b87b94eb1fcbc48b92fbd0819578c90fb83bb`。
+當時兩版各產生 **197,083 行**，以 `cmp` 逐位元組比對一致。當時的 SHA-256 為 `d3b2d22b1e5297c40e88d879892b87b94eb1fcbc48b92fbd0819578c90fb83bb`。
+
+計時器改用雙精度累加後，時間也參與敵人血量計算，因此 `make trace` 的新基準為 `8eed081c82a110acd44de3cd856e7eff66ccb94bb50a08a39481557a99abf386`。自然出場另由 [merge_combat_test](tests/merge_combat_test.cpp) 驗證，60 FPS 下第 5,400 幀進入 Boss 戰，再過 5,400 幀逾時。
 
 比對涵蓋固定情境下的戰鬥邏輯。亂數函式與浮點運算在不同環境可能有差異。這項測試無法證明各流派平衡，也沒有模擬實體滑鼠、WSLg 視窗縮放或完整人工遊玩。
 

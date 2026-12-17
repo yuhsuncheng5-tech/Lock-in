@@ -8,10 +8,11 @@ WaveSpawner::WaveSpawner(float screenWidth, float screenHeight)
     reset();
 }
 
-void WaveSpawner::reset() {
+void WaveSpawner::reset(StageConfig config) {
+    difficulty = config;
     phase = GamePhase::SURVIVAL;
     elapsedTime = 0.0f;
-    bossRemainingTime = 90.0f;
+    bossRemainingTime = StageConfig::bossSeconds;
     spawnTimer = 0.5f;
     killCount = 0;
     lastBossPhase = 1;
@@ -50,18 +51,18 @@ WaveSpawner::FrameCombatResult WaveSpawner::update(float dt, const PlayerSnapsho
     if (phase == GamePhase::SURVIVAL) {
         elapsedTime += dt;
 
-        // 2:30 進入 Boss 戰；保留場上敵人，不再生成一般怪。
-        if (elapsedTime >= 150.0f) {
-            elapsedTime = 150.0f;
+        // 進入 Boss 戰時保留場上敵人，停止增援。
+        if (elapsedTime >= StageConfig::survivalSeconds) {
+            elapsedTime = StageConfig::survivalSeconds;
             startBossFight(player);
         } else {
             float progress = elapsedTime / 300.0f;
-            float currentInterval = std::max(0.25f, 1.1f - progress * 0.85f);
+            float currentInterval = std::max(0.25f, (1.1f - progress * 0.85f) / difficulty.frequency());
 
             spawnTimer -= dt;
             if (spawnTimer <= 0.0f) {
                 spawnWaveEnemy(player);
-                if (elapsedTime > 120.0f) {
+                if (elapsedTime > StageConfig::survivalSeconds * 0.8) {
                     spawnWaveEnemy(player);
                 }
                 spawnTimer = currentInterval;
@@ -82,11 +83,12 @@ WaveSpawner::FrameCombatResult WaveSpawner::update(float dt, const PlayerSnapsho
     for (auto &enemy : enemies) {
         if (!enemy->isAlive()) continue;
 
-        result.damageToPlayer += enemy->update(dt, player);
+        result.damageToPlayer += enemy->update(dt, player) * difficulty.damage();
 
         Vec2 castOrigin, castDir;
         if (enemy->consumeProjectileRequest(castOrigin, castDir)) {
-            enemyProjectiles.push_back({castOrigin, {castDir.x * 290.0f, castDir.y * 290.0f}, 560.0f, 10.0f});
+            enemyProjectiles.push_back(
+                {castOrigin, {castDir.x * 290.0f, castDir.y * 290.0f}, 560.0f, 10.0f * difficulty.damage()});
         }
 
         if (enemy->isBoss()) {
@@ -238,7 +240,10 @@ void WaveSpawner::spawnWaveEnemy(const PlayerSnapshot &player) {
     int roll = std::rand() % 100;
     EnemyType chosenType = EnemyType::NORMAL;
 
-    if (elapsedTime >= 75.0f) {
+    if (difficulty.stage == 3 && roll < 40) {
+        // Alternate ranged pressure and charges every 15 seconds.
+        chosenType = int(elapsedTime / 15) % 2 ? EnemyType::CHARGER : EnemyType::RANGED;
+    } else if (elapsedTime >= StageConfig::survivalSeconds * 0.5) {
         if (roll < 45)
             chosenType = EnemyType::NORMAL;
         else if (roll < 65)
@@ -252,9 +257,10 @@ void WaveSpawner::spawnWaveEnemy(const PlayerSnapshot &player) {
             chosenType = EnemyType::RANGED;
         else if (roll >= 60)
             chosenType = EnemyType::CHARGER;
+    } else if (difficulty.stage == 2 && roll >= 80) {
+        chosenType = EnemyType::RANGED;
     }
-
-    enemies.push_back(makeEnemy(chosenType, spawnPos, hpScale));
+    enemies.push_back(makeEnemy(chosenType, spawnPos, hpScale * difficulty.health()));
 }
 
 void WaveSpawner::spawnBoss(const PlayerSnapshot &player) {
@@ -263,7 +269,7 @@ void WaveSpawner::spawnBoss(const PlayerSnapshot &player) {
     if (player.pos.y < 320.0f) {
         bossPos.y = std::clamp(player.pos.y + 260.0f, 120.0f, screenH - 120.0f);
     }
-    enemies.push_back(makeEnemy(EnemyType::BOSS, bossPos, 1.0f));
+    enemies.push_back(makeEnemy(EnemyType::BOSS, bossPos, difficulty.bossHealth()));
 }
 
 void WaveSpawner::onEnemyKilled(const Enemy &enemy) {

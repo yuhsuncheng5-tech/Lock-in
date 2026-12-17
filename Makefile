@@ -28,13 +28,10 @@ trace: build/tests/combat_trace
 	sha256sum build/combat.trace
 
 test: $(TESTS)
-	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
+	@set -e; \
 	for test in $(TESTS); do \
 	    echo "Running $$test"; \
-	    case "$$test" in \
-	        */game_ui_test|*/player_test) (cd "$$dir" && "$(CURDIR)/$$test") ;; \
-	        *) "./$$test" ;; \
-	    esac; \
+	    "./$$test"; \
 	done
 
 clean:

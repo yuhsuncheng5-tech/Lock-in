@@ -5,7 +5,6 @@
 #include "Player.h"
 #include "TimingRing.h"
 #include "WeaponSystem.h"
-#include <random>
 #include <vector>
 class Game {
   public:
@@ -17,6 +16,7 @@ class Game {
     void run();
 
   private:
+    friend struct GameFlowTest;
     static constexpr float SCREEN_W = 1024.0f;
     static constexpr float SCREEN_H = 720.0f;
     static constexpr float WORLD_W = 2400.0f;
@@ -40,14 +40,15 @@ class Game {
     };
     static constexpr float dustLifetime = 0.35f;
     std::vector<Dust> dust;
-    std::minstd_rand dustRng;
     float dustTimer = 0;
     float mouseX = -1, mouseY = -1;
     bool keys[ALLEGRO_KEY_MAX] = {false};
+    bool practice = false;
+    bool invincible = false;
     bool running = true;
     bool redraw = true;
 
-    void resetGame();
+    void startStage();
     void handleUiAction(UiAction action);
     bool handleEvent(const ALLEGRO_EVENT &ev);
     bool handleKeyDown(int key, unsigned int modifiers);
@@ -57,6 +58,7 @@ class Game {
     std::array<float, 3> viewport() const;
     void update(float dt);
     void updateBattle(float dt);
+    void resolveBattleOutcome();
     void draw();
     void drawWorld();
     void updateDust(float dt, Vec2 pos, bool moving);

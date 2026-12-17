@@ -7,6 +7,7 @@ struct SpriteAssets;
 class Player {
   public:
     void reset(Vec2 center, const SaveData &save);
+    void store(Checkpoint &run) const;
     void move(float dt, float moveX, float moveY, float width, float height);
     void regenerate(float dt);
     void takeDamage(float amount);
@@ -27,6 +28,7 @@ class Player {
     void draw(const SpriteAssets &spriteAssets, bool slowed) const;
 
   private:
+    void refreshStats();
     PlayerSnapshot body;
     float animationTime = 0, hp = 100, maxHp = 100, speed = 230, speedMultiplier = 1, regenTimer = 0,
           magnetRadius = 110;

@@ -28,6 +28,7 @@ static void timing() {
 }
 static void progression() {
     SaveData save;
+    save.run = {};
     save.metaHpLv = 2;
     save.metaSpdLv = 0;
     Player hero;

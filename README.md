@@ -14,15 +14,16 @@ make -j4
 
 Run from the project root so the game can find `assets/cc0/`.
 
-## Controls
+## Campaign and controls
 
-- Main menu: select Start, Settings, Credits or Quit Game with the mouse or Up/Down and Enter.
-- Move with WASD or arrow keys; press Space to attack on the timing ring.
-- Press Escape to pause or resume. Restart begins a new run; Quit/Exit returns to the main menu.
-- F11 or Alt+Enter toggles fullscreen. Settings includes a collision-box overlay.
-- Fullscreen and collision overlay preferences are saved locally in `lockin_settings.cfg`.
-- During a level-up, choose with the mouse or keys 1-3. Tab rerolls the cards twice per run. Escape pauses without losing the selection.
-- Try Fireball with 3 at level 2, then 1 at level 3 for a second projectile. Space on a perfect timing fires both. See [Report.md](Report.md) for all forms, upgrades, and combos.
+- **New Run** opens the difficulty screen. Use Up/Down to select a row, Left/Right to adjust it, or click either half of a row. Choose **Start Stage** when ready.
+- Move with WASD or arrow keys. Press Space on the timing ring. During level-up, click a card or press 1–3. Tab rerolls the offer. Try 3 at level 2 and 1 at level 3 for two fireballs.
+- Beat a boss to bank gold and save the next stage. **Continue** resumes at camp. **Upgrades** sells permanent stats and, between stages, healing and an extra reroll. Stage 3 ends the run.
+- Escape pauses or resumes. Abandoning or losing clears the current run and keeps your wallet and permanent upgrades. Closing mid-stage restores the last completed stage's checkpoint. **Settings → Reset All** clears progress after confirmation.
+- Press **I** during combat to toggle invincibility. It blocks damage and new slows until turned off or the next stage starts. The boss timer and normal rewards stay active.
+- B starts a practice boss fight without rewards or stage progress. F11 or Alt+Enter toggles fullscreen.
+- The game reads old `lockin_meta.cfg` progress when no campaign file exists. New progress goes to `lockin_campaign.cfg`, and display preferences stay in `lockin_settings.cfg`. Run from the project root.
+- See [CampaignPlan.md](CampaignPlan.md) for difficulty and checkpoint rules and [Report.md](Report.md) for weapon combinations and architecture.
 
 ## Art credits
 

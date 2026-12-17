@@ -1,5 +1,6 @@
 #pragma once
 #include "SaveData.h"
+#include "PauseSlime.h"
 #include "CombatInterface.h"
 #include "Enemy.h"
 #include <allegro5/allegro_font.h>
@@ -10,9 +11,30 @@
 #include <cstdio>
 
 #include <vector>
+#include <string>
+#include <utility>
 
-enum class Screen { MENU, UPGRADES, SETTINGS, CREDITS, PLAYING, PAUSED, VICTORY, DEFEAT };
-enum class UiAction { NONE, START, RESUME, RESTART, MENU, EXIT, FULLSCREEN, COLLIDERS };
+enum class Screen {
+    MENU,
+    UPGRADES,
+    SETTINGS,
+    CREDITS,
+    PLAYING,
+    PAUSED,
+    VICTORY,
+    DEFEAT,
+    CAMP,
+    DIFFICULTY,
+    REPLACE,
+    ABANDON,
+    RESET,
+    COMPLETE,
+    PRACTICE_WIN,
+    PRACTICE_LOSS,
+    SAVE_ERROR,
+    INVALID
+};
+enum class UiAction { NONE, START, RESUME, EXIT, FULLSCREEN, COLLIDERS, BUY, ADJUST, ERASE, FORFEIT, RETRY };
 
 struct ReplayFrame {
     Vec2 player;
@@ -35,8 +57,9 @@ class GameUI {
 
     void resetRun();
 
-    // 結算當局金幣並自動存檔（確保每局只發放一次）
-    void grantRunGold(int kills, bool victory);
+    StageConfig difficulty;
+    RunStats summary;
+    void checkSave();
 
     void setScreen(Screen next) {
         screen = next;
@@ -61,13 +84,29 @@ class GameUI {
 
     void capture(float dt, Vec2 player, const EnemyList &enemies);
 
-    void draw(ALLEGRO_FONT *font, int kills, int level, bool fullscreen) const;
+    void draw(ALLEGRO_FONT *font, int kills, int level, const SpriteAssets &sprites) const;
 
   private:
     int selected = 0;
-    bool runRewardGranted = false;
-    float elapsed = 0, mouseX = -500, mouseY = -500, slimeX = 150, slimeY = 610, slimeVelocity = 75,
-          ripple = 0, sampleTimer = 0;
+    struct Button {
+        std::string label;
+        UiAction action = UiAction::NONE;
+        Screen destination = Screen::MENU;
+        bool enabled;
+        Button(std::string text, UiAction task, bool active = true)
+            : label(std::move(text)), action(task), enabled(active) {}
+        Button(std::string text, Screen page, bool active = true)
+            : label(std::move(text)), destination(page), enabled(active) {}
+    };
+    std::vector<Button> buttons() const;
+    Screen previous = Screen::MENU, afterRetry = Screen::MENU;
+    void adjust(int row, int step);
+    float halfWidth() const;
+    void drawDifficulty(ALLEGRO_FONT *font, const std::vector<Button> &rows) const;
+    void drawProgress(ALLEGRO_FONT *font) const;
+    void drawResult(ALLEGRO_FONT *font, int kills, int level) const;
+    float elapsed = 0, mouseX = -500, mouseY = -500, sampleTimer = 0;
+    PauseSlime slime;
     std::vector<UiParticle> particles;
     std::vector<ReplayFrame> replay;
 

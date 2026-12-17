@@ -1,8 +1,33 @@
 #include "WaveSpawner.h"
 #include <cassert>
+#include <cmath>
 #include <vector>
 
+static void difficultyScaling() {
+    PlayerSnapshot player{{1200, 1200}};
+    WaveSpawner standard(2400, 2400), custom(2400, 2400);
+    custom.reset({1, {2, 2, 2}});
+    for (int frame = 0; frame < 90; ++frame) {
+        standard.update(1.f / 60, player);
+        custom.update(1.f / 60, player);
+    }
+    assert(custom.getEnemies().size() > standard.getEnemies().size());
+    assert(std::abs(custom.getEnemies().front()->getHp() / standard.getEnemies().front()->getHp() - 1.3f) <
+           0.001f);
+    StageConfig maximum{3, {2, 2, 2}};
+    assert(maximum.bonus() == 160 && std::abs(maximum.frequency() - 1.5f) < 0.001f);
+    custom.reset(maximum);
+    custom.startBossFight(player);
+    auto &boss = *custom.getEnemies().back();
+    custom.displace(boss, {0, 200});
+    float damage = 0;
+    for (int i = 0; i < 30; ++i)
+        damage += custom.update(1.f / 60, player).damageToPlayer;
+    assert(std::abs(damage - 1.4f * boss.getContactDamage()) < 0.001f);
+}
+
 int main() {
+    difficultyScaling();
     PlayerSnapshot player;
     player.pos = {1200.0f, 1200.0f};
     WaveSpawner waves(2400.0f, 2400.0f);
@@ -23,11 +48,20 @@ int main() {
     assert(waves.getEnemies().size() <= before + 1);
 
     WaveSpawner natural(2400.0f, 2400.0f);
-    natural.update(149.0f, player);
+    constexpr float dt = 1.0f / 60;
+    for (int frame = 1; frame < 90 * 60; ++frame) natural.update(dt, player);
+    assert(natural.getPhase() == GamePhase::SURVIVAL);
     auto existing = natural.getEnemies().size();
-    natural.update(1.0f, player);
+    natural.update(dt, player);
+    assert(natural.getPhase() == GamePhase::BOSS_FIGHT);
+    assert(natural.getElapsedTime() == 90 && natural.getBossRemainingTime() == 90);
+    assert(natural.getEnemies().size() == existing + 1);
+    assert(natural.getEnemies().back()->isBoss());
+    for (int frame = 1; frame < 90 * 60; ++frame) natural.update(dt, player);
     assert(natural.getPhase() == GamePhase::BOSS_FIGHT);
     assert(natural.getEnemies().size() == existing + 1);
+    natural.update(dt, player);
+    assert(natural.getPhase() == GamePhase::GAME_OVER);
 
     Charger charger({1000.0f, 1200.0f});
     charger.update(1.0f, player);

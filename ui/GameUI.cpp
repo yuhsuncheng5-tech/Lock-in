@@ -1,5 +1,6 @@
 #include "GameUI.h"
 GameUI::GameUI() {
+    if (save.invalid) setScreen(Screen::INVALID);
 
     for (int i = 0; i < 35; ++i) {
         float x = 80.0f + (i % 7) * 140.0f;
@@ -13,128 +14,13 @@ void GameUI::resetRun() {
     survivalTime = 0;
     bossTimeout = false;
     lastRunGold = 0;
-    runRewardGranted = false;
     replay.clear();
     sampleTimer = 0;
 }
 
-void GameUI::grantRunGold(int kills, bool victory) {
-    if (runRewardGranted) return;
-    runRewardGranted = true;
-    lastRunGold = kills * 3 + static_cast<int>(survivalTime * 0.5f) + perfectHits * 2 + (victory ? 100 : 0);
-    save.gold += lastRunGold;
-    save.saveMeta();
-}
-
-int GameUI::optionCount() const {
-    switch (screen) {
-    case Screen::MENU:
-        return 5;
-    case Screen::UPGRADES:
-        return 4;
-    case Screen::SETTINGS:
-        return 3;
-    case Screen::CREDITS:
-        return 1;
-    case Screen::PAUSED:
-        return 3;
-    case Screen::VICTORY:
-    case Screen::DEFEAT:
-        return 3;
-    default:
-        return 0;
-    }
-}
-
-UiAction GameUI::activate(int index) {
-    if (index < 0 || index >= optionCount()) return UiAction::NONE;
-    if (screen == Screen::MENU) {
-        if (index == 0) return UiAction::START;
-        if (index == 1) {
-            setScreen(Screen::UPGRADES);
-            return UiAction::NONE;
-        }
-        if (index == 2) {
-            setScreen(Screen::SETTINGS);
-            return UiAction::NONE;
-        }
-        if (index == 3) {
-            setScreen(Screen::CREDITS);
-            return UiAction::NONE;
-        }
-        return UiAction::EXIT;
-    }
-    if (screen == Screen::UPGRADES) {
-        if (index == 3)
-            setScreen(Screen::MENU);
-        else
-            save.purchase(index);
-        return UiAction::NONE;
-    }
-    if (screen == Screen::SETTINGS) {
-        if (index == 0) return UiAction::FULLSCREEN;
-        if (index == 1) return UiAction::COLLIDERS;
-        setScreen(Screen::MENU);
-        return UiAction::NONE;
-    }
-    if (screen == Screen::CREDITS) {
-        setScreen(Screen::MENU);
-        return UiAction::NONE;
-    }
-    if (screen == Screen::PAUSED)
-        return index == 0 ? UiAction::RESUME : index == 1 ? UiAction::RESTART : UiAction::MENU;
-    // VICTORY / DEFEAT
-    if (index == 0) return UiAction::RESTART;
-    if (index == 1) {
-        setScreen(Screen::UPGRADES);
-        return UiAction::NONE;
-    }
-    return UiAction::MENU;
-}
-
-UiAction GameUI::key(int keycode) {
-    int count = optionCount();
-    if (!count) return UiAction::NONE;
-    if (keycode == ALLEGRO_KEY_UP || keycode == ALLEGRO_KEY_W) selected = (selected + count - 1) % count;
-    if (keycode == ALLEGRO_KEY_DOWN || keycode == ALLEGRO_KEY_S) selected = (selected + 1) % count;
-    if (keycode == ALLEGRO_KEY_ENTER || keycode == ALLEGRO_KEY_PAD_ENTER) return activate(selected);
-    return UiAction::NONE;
-}
-
-UiAction GameUI::click(float x, float y) {
-    mouse(x, y);
-    if (screen == Screen::PAUSED && std::abs(x - slimeX) < 35 && std::abs(y - slimeY) < 35) {
-        slimeVelocity = x < 512 ? 300.0f : -300.0f;
-        ripple = 0.6f;
-        return UiAction::NONE;
-    }
-    float halfW = (screen == Screen::UPGRADES) ? 210.0f : 147.0f;
-    for (int i = 0; i < optionCount(); ++i) {
-        float y0 = buttonY(i);
-        if (x >= 512.0f - halfW && x <= 512.0f + halfW && y >= y0 && y <= y0 + 42.0f) {
-            selected = i;
-            return activate(i);
-        }
-    }
-    return UiAction::NONE;
-}
-
 void GameUI::update(float dt) {
     elapsed += dt;
-    ripple = std::max(0.0f, ripple - dt);
-    if (screen == Screen::PAUSED) {
-        slimeX += slimeVelocity * dt;
-        if (slimeX < 70) {
-            slimeX = 70;
-            slimeVelocity = 75;
-        }
-        if (slimeX > 954) {
-            slimeX = 954;
-            slimeVelocity = -75;
-        }
-        slimeVelocity += ((slimeVelocity < 0 ? -75.0f : 75.0f) - slimeVelocity) * std::min(1.0f, dt * 2.0f);
-        slimeY = 610.0f + 18.0f * std::sin(elapsed * 2.0f);
-    }
+    if (screen == Screen::PAUSED) slime.update(dt);
     if (screen == Screen::MENU || screen == Screen::UPGRADES)
         for (auto &p : particles) {
             float dx = p.x - mouseX, dy = p.y - mouseY;
@@ -162,10 +48,25 @@ void GameUI::capture(float dt, Vec2 player, const EnemyList &enemies) {
     if (replay.size() > 50) replay.erase(replay.begin());
 }
 
-void GameUI::draw(ALLEGRO_FONT *font, int kills, int level, bool fullscreen) const {
+void GameUI::draw(ALLEGRO_FONT *font, int kills, int level, const SpriteAssets &sprites) const {
     if (screen == Screen::PLAYING) return;
     al_draw_filled_rectangle(0, 0, 1024, 720, al_map_rgba(8, 12, 24, 235));
-    if (screen == Screen::MENU) {
+    auto rows = buttons();
+    if (screen == Screen::DIFFICULTY)
+        drawDifficulty(font, rows);
+    else if (screen == Screen::CAMP)
+        title(font, "STAGE CLEAR", "CHECKPOINT  /  YOUR BUILD IS SAVED");
+    else if (screen == Screen::REPLACE)
+        title(font, "NEW RUN?", "STARTING STAGE 01 REPLACES YOUR RUN. GOLD AND UPGRADES STAY.");
+    else if (screen == Screen::ABANDON)
+        title(font, "ABANDON RUN?", "LOSE THIS RUN AND ITS CHECKPOINT. KEEP GOLD AND PERMANENT UPGRADES.");
+    else if (screen == Screen::RESET)
+        title(font, "RESET ALL?", "ERASE GOLD, UPGRADES, RECORDS AND YOUR RUN. THIS CANNOT BE UNDONE.");
+    else if (screen == Screen::INVALID)
+        title(font, "SAVE UNREADABLE", "CHECK LOCKIN_CAMPAIGN.CFG BEFORE RESETTING");
+    else if (screen == Screen::SAVE_ERROR)
+        title(font, "SAVE FAILED", "CHECK DISK SPACE AND PERMISSIONS BEFORE RETRYING");
+    else if (screen == Screen::MENU) {
         for (const auto &p : particles)
             al_draw_filled_circle(p.x, p.y, 3, al_map_rgb(60, 165, 170));
         title(font, "LOCK IN!", "SURVIVE THE RHYTHM");
@@ -173,7 +74,7 @@ void GameUI::draw(ALLEGRO_FONT *font, int kills, int level, bool fullscreen) con
     } else if (screen == Screen::UPGRADES) {
         for (const auto &p : particles)
             al_draw_filled_circle(p.x, p.y, 3, al_map_rgb(60, 165, 170));
-        title(font, "UPGRADES", "PERMANENT STAT ENHANCEMENTS");
+        title(font, "UPGRADES", "PERMANENT STATS   /   SUPPLIES LAST ONE STAGE");
         al_draw_textf(font, al_map_rgb(255, 215, 75), 512, 180, ALLEGRO_ALIGN_CENTRE, "AVAILABLE GOLD: %d",
                       save.gold);
     } else if (screen == Screen::SETTINGS) {
@@ -192,98 +93,27 @@ void GameUI::draw(ALLEGRO_FONT *font, int kills, int level, bool fullscreen) con
                      "SEE ASSET_REFERENCES.MD FOR SOURCES");
     } else if (screen == Screen::PAUSED) {
         title(font, "PAUSED", "ESC TO RESUME");
-        al_draw_filled_ellipse(slimeX, slimeY, 22, 14, al_map_rgb(65, 210, 140));
-        al_draw_filled_circle(slimeX - 7, slimeY - 2, 2, al_map_rgb(255, 255, 255));
-        al_draw_filled_circle(slimeX + 7, slimeY - 2, 2, al_map_rgb(255, 255, 255));
-        if (ripple > 0)
-            al_draw_circle(slimeX, slimeY, 20 + (0.6f - ripple) * 80, al_map_rgb(80, 200, 190), 2);
+        slime.draw(sprites);
     } else {
-        title(font, screen == Screen::VICTORY ? "VICTORY!" : "DEFEAT",
-              screen == Screen::VICTORY ? "BOSS DEFEATED"
-              : bossTimeout             ? "BOSS TIMER EXPIRED"
-                                        : "PLAYER HP DEPLETED");
-        al_draw_textf(font, al_map_rgb(225, 235, 245), 512, 195, ALLEGRO_ALIGN_CENTRE,
-                      "TIME: %.1fs    KILLS: %d    LEVEL: %d    PERFECT: %d", survivalTime, kills, level,
-                      perfectHits);
-        al_draw_textf(font, al_map_rgb(255, 215, 75), 512, 220, ALLEGRO_ALIGN_CENTRE,
-                      "EARNED: +%d GOLD   (TOTAL: %d GOLD)", lastRunGold, save.gold);
-        if (screen == Screen::VICTORY)
-            drawStars();
-        else
-            drawReplay();
+        drawResult(font, kills, level);
     }
 
-    char buf0[64], buf1[64], buf2[64];
-    const char *labels[5] = {};
-    if (screen == Screen::MENU) {
-        labels[0] = "START";
-        labels[1] = "UPGRADES";
-        labels[2] = "SETTINGS";
-        labels[3] = "CREDITS";
-        labels[4] = "QUIT GAME";
-    } else if (screen == Screen::UPGRADES) {
-        if (save.metaHpLv >= save.kMaxMetaLevel)
-            std::snprintf(buf0, sizeof(buf0), "MAX HP +20 [LV 5/5 MAX]");
-        else
-            std::snprintf(buf0, sizeof(buf0), "MAX HP +20 [LV %d/5] - %d G", save.metaHpLv,
-                          save.getUpgradeCost(save.metaHpLv));
+    if (screen == Screen::MENU || screen == Screen::CAMP || screen == Screen::UPGRADES) drawProgress(font);
+    float halfW = halfWidth();
 
-        if (save.metaDmgLv >= save.kMaxMetaLevel)
-            std::snprintf(buf1, sizeof(buf1), "BASE DMG +15%% [LV 5/5 MAX]");
-        else
-            std::snprintf(buf1, sizeof(buf1), "BASE DMG +15%% [LV %d/5] - %d G", save.metaDmgLv,
-                          save.getUpgradeCost(save.metaDmgLv));
-
-        if (save.metaSpdLv >= save.kMaxMetaLevel)
-            std::snprintf(buf2, sizeof(buf2), "MOVE SPD +8%% [LV 5/5 MAX]");
-        else
-            std::snprintf(buf2, sizeof(buf2), "MOVE SPD +8%% [LV %d/5] - %d G", save.metaSpdLv,
-                          save.getUpgradeCost(save.metaSpdLv));
-
-        labels[0] = buf0;
-        labels[1] = buf1;
-        labels[2] = buf2;
-        labels[3] = "BACK";
-    } else if (screen == Screen::SETTINGS) {
-        labels[0] = fullscreen ? "FULLSCREEN: ON" : "FULLSCREEN: OFF";
-        labels[1] = save.showColliders ? "COLLIDERS: ON" : "COLLIDERS: OFF";
-        labels[2] = "BACK";
-    } else if (screen == Screen::CREDITS) {
-        labels[0] = "BACK";
-    } else if (screen == Screen::PAUSED) {
-        labels[0] = "RESUME";
-        labels[1] = "RESTART";
-        labels[2] = "QUIT TO MENU";
-    } else {
-        labels[0] = "RESTART";
-        labels[1] = "UPGRADES";
-        labels[2] = "EXIT TO MENU";
-    }
-
-    float halfW = (screen == Screen::UPGRADES) ? 210.0f : 147.0f;
-    for (int i = 0; i < optionCount(); ++i) {
+    for (int i = screen == Screen::DIFFICULTY ? 4 : 0; i < int(rows.size()); ++i) {
         float y = buttonY(i);
         bool hover =
             mouseX >= 512.0f - halfW && mouseX <= 512.0f + halfW && mouseY >= y && mouseY <= y + 42.0f;
-        al_draw_filled_rounded_rectangle(512.0f - halfW, y, 512.0f + halfW, y + 42.0f, 5, 5,
-                                         hover || selected == i ? al_map_rgb(50, 110, 125)
-                                                                : al_map_rgb(32, 48, 66));
+        al_draw_filled_rounded_rectangle(
+            512.0f - halfW, y, 512.0f + halfW, y + 42.0f, 5, 5,
+            rows[i].enabled && (hover || selected == i) ? al_map_rgb(50, 110, 125) : al_map_rgb(32, 48, 66));
         al_draw_rounded_rectangle(512.0f - halfW, y, 512.0f + halfW, y + 42.0f, 5, 5,
                                   al_map_rgb(120, 210, 210), 1.5f);
-        al_draw_text(font, al_map_rgb(255, 255, 255), 512, y + 17, ALLEGRO_ALIGN_CENTRE, labels[i]);
+        al_draw_text(font, rows[i].enabled ? al_map_rgb(255, 255, 255) : al_map_rgb(129, 145, 166), 512,
+                     y + 17, ALLEGRO_ALIGN_CENTRE, rows[i].label.c_str());
     }
     al_draw_text(font, al_map_rgb(160, 180, 195), 512, 690, ALLEGRO_ALIGN_CENTRE, "MOUSE OR UP/DOWN + ENTER");
-}
-
-float GameUI::buttonY(int i) const {
-    float startY = 260.0f;
-    if (screen == Screen::CREDITS)
-        startY = 330.0f;
-    else if (screen == Screen::VICTORY || screen == Screen::DEFEAT)
-        startY = 495.0f;
-    else if (screen == Screen::UPGRADES)
-        startY = 250.0f;
-    return startY + i * 54.0f;
 }
 
 void GameUI::title(ALLEGRO_FONT *font, const char *a, const char *b) const {
@@ -320,4 +150,51 @@ void GameUI::drawReplay() const {
         float y = 360 + (enemy.y - f.player.y) * 0.25f;
         if (x > 294 && x < 730 && y > 254 && y < 461) al_draw_filled_circle(x, y, 4, al_map_rgb(240, 95, 90));
     }
+}
+
+void GameUI::drawResult(ALLEGRO_FONT *font, int kills, int level) const {
+    auto info = al_map_rgb(186, 220, 238);
+    const bool practice = screen == Screen::PRACTICE_WIN || screen == Screen::PRACTICE_LOSS;
+    const bool won = screen != Screen::DEFEAT && screen != Screen::PRACTICE_LOSS;
+    title(font,
+          screen == Screen::COMPLETE ? "RUN COMPLETE"
+          : won                      ? "VICTORY!"
+                                     : "DEFEAT",
+          practice                     ? "BOSS PRACTICE   /   NO GOLD OR PROGRESS"
+          : screen == Screen::COMPLETE ? "ALL THREE STAGES CLEARED"
+          : won                        ? "BOSS DEFEATED   /   CHECKPOINT SAVED"
+          : bossTimeout                ? "BOSS TIMER EXPIRED"
+                                       : "PLAYER HP DEPLETED");
+    al_draw_textf(font, al_map_rgb(225, 235, 245), 512, 195, ALLEGRO_ALIGN_CENTRE,
+                  "TIME: %.1fs    KILLS: %d    LEVEL: %d    PERFECT: %d", survivalTime, kills, level,
+                  perfectHits);
+    al_draw_textf(font, al_map_rgb(255, 215, 75), 512, 220, ALLEGRO_ALIGN_CENTRE,
+                  "EARNED: +%d GOLD   (TOTAL: %d GOLD)", lastRunGold, save.gold);
+    if (screen == Screen::COMPLETE)
+        al_draw_textf(font, info, 512, 246, ALLEGRO_ALIGN_CENTRE,
+                      "RUN TOTAL   %d KILLS    %d PERFECT    %d GOLD", summary.kills, summary.perfect,
+                      summary.earned);
+    if (won)
+        drawStars();
+    else
+        drawReplay();
+}
+
+void GameUI::drawProgress(ALLEGRO_FONT *font) const {
+    auto info = al_map_rgb(186, 220, 238);
+    if (save.hasRun()) {
+        const auto &r = save.run;
+        const auto &slots = r.build.equipped;
+        al_draw_textf(font, info, 512, 205, ALLEGRO_ALIGN_CENTRE, "NEXT  0%d / 03    LV %d    HP %.0f / %d",
+                      r.stage, r.level, r.hp, save.maxHealth());
+        al_draw_textf(font, info, 512, 226, ALLEGRO_ALIGN_CENTRE, "%s   /   %s   /   %s",
+                      upgrades::forms[slots[0]].name, upgrades::forms[slots[1]].name,
+                      upgrades::forms[slots[2]].name);
+    } else if (screen == Screen::MENU)
+        al_draw_textf(font, info, 512, 210, ALLEGRO_ALIGN_CENTRE, "CLEARS %d    BEST RUN %d G", save.clears,
+                      save.bestScore);
+    if (screen == Screen::CAMP)
+        al_draw_textf(font, info, 512, 255, ALLEGRO_ALIGN_CENTRE, "WALLET %d G    /    NEXT STAGE HEAL +25%%",
+                      save.gold);
+    if (save.recovered) al_draw_text(font, info, 512, 620, ALLEGRO_ALIGN_CENTRE, "RECOVERED FROM BACKUP");
 }

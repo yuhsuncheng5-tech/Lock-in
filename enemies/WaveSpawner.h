@@ -1,4 +1,5 @@
 #pragma once
+#include "StageConfig.h"
 struct SpriteAssets;
 #include "CombatInterface.h"
 #include "Enemy.h"
@@ -10,7 +11,7 @@ class WaveSpawner {
     WaveSpawner(float screenWidth, float screenHeight);
 
     // 重置整場戰鬥（重新開始遊戲時呼叫）
-    void reset();
+    void reset(StageConfig config = {});
 
     // Start the boss fight immediately (also used by the B test key).
     void startBossFight(const PlayerSnapshot &player);
@@ -45,6 +46,7 @@ class WaveSpawner {
     void notifyPlayerDied() { phase = GamePhase::GAME_OVER; }
 
   private:
+    StageConfig difficulty;
     void spawnWaveEnemy(const PlayerSnapshot &player);
     void spawnBoss(const PlayerSnapshot &player);
     void onEnemyKilled(const Enemy &enemy);
@@ -54,8 +56,8 @@ class WaveSpawner {
     float screenH;
 
     GamePhase phase = GamePhase::SURVIVAL;
-    float elapsedTime = 0.0f;        // 總經過時間
-    float bossRemainingTime = 90.0f; // Boss 登場後的 90 秒限時倒數
+    double elapsedTime = 0; // Avoid drifting past the transition frame at 60 Hz.
+    double bossRemainingTime = StageConfig::bossSeconds;
     float spawnTimer = 0.0f;
     int killCount = 0;
     int lastBossPhase = 1; // 追蹤 Boss 階段變化

@@ -46,7 +46,6 @@ bool Game::init() {
     al_register_event_source(queue, al_get_keyboard_event_source());
     al_register_event_source(queue, al_get_mouse_event_source());
 
-    resetGame();
     al_start_timer(timer);
     return true;
 }
@@ -60,15 +59,20 @@ void Game::run() {
     }
 }
 
-void Game::resetGame() {
+void Game::startStage() {
+    practice = false;
+    invincible = false;
+    if (ui.difficulty.stage == 1 && ui.save.hasRun()) ui.save.endRun();
     dust.clear();
     dustTimer = 0;
     hero.reset({WORLD_W * 0.5f, WORLD_H * 0.5f}, ui.save);
     ring = {};
     weapons.reset();
-    spawner.reset();
+    spawner.reset(ui.difficulty);
     ui.resetRun();
     music.restartBattle();
+    ui.setScreen(Screen::PLAYING);
+    ui.checkSave();
 }
 std::array<float, 3> Game::viewport() const {
     float width = static_cast<float>(al_get_display_width(display));
@@ -89,17 +93,13 @@ void Game::toggleFullscreen() {
 }
 
 void Game::handleUiAction(UiAction action) {
-    if (action == UiAction::START || action == UiAction::RESTART || action == UiAction::RESUME ||
-        action == UiAction::MENU)
+    if (action == UiAction::START || action == UiAction::RESUME)
         std::fill(std::begin(keys), std::end(keys), false);
-    if (action == UiAction::START || action == UiAction::RESTART) {
-        resetGame();
+    if (action == UiAction::START)
+        startStage();
+    else if (action == UiAction::RESUME)
         ui.setScreen(Screen::PLAYING);
-    } else if (action == UiAction::RESUME) {
-        ui.setScreen(Screen::PLAYING);
-    } else if (action == UiAction::MENU) {
-        ui.setScreen(Screen::MENU);
-    } else if (action == UiAction::EXIT) {
+    else if (action == UiAction::EXIT) {
         running = false;
     } else if (action == UiAction::FULLSCREEN) {
         toggleFullscreen();
@@ -121,6 +121,8 @@ void Game::strongAttack() {
     else if (result == Result::Perfect)
         ++ui.perfectHits;
     ring.resolve(result, build.cooldown());
+    // A radial hit can end the fight during input, before the next timer event.
+    resolveBattleOutcome();
 }
 
 bool Game::handleEvent(const ALLEGRO_EVENT &ev) {
@@ -173,17 +175,7 @@ bool Game::handleKeyDown(int key, unsigned int modifiers) {
     }
 
     if (ui.screen != Screen::PLAYING) {
-        if (!wasDown) {
-            if (key == ALLEGRO_KEY_ESCAPE) {
-                if (ui.screen == Screen::PAUSED)
-                    handleUiAction(UiAction::RESUME);
-                else if (ui.screen == Screen::UPGRADES || ui.screen == Screen::SETTINGS ||
-                         ui.screen == Screen::CREDITS)
-                    ui.setScreen(Screen::MENU);
-            } else {
-                handleUiAction(ui.key(key));
-            }
-        }
+        if (!wasDown) handleUiAction(ui.key(key));
         return false;
     }
 
@@ -191,11 +183,6 @@ bool Game::handleKeyDown(int key, unsigned int modifiers) {
         ui.setScreen(Screen::PAUSED);
         std::fill(std::begin(keys), std::end(keys), false);
         return false;
-    }
-    if (!hero.pending() && key == ALLEGRO_KEY_R) {
-        resetGame();
-        std::fill(std::begin(keys), std::end(keys), false);
-        keys[ALLEGRO_KEY_R] = true;
     }
     if (!wasDown && hero.pending() > 0) {
         if (key == ALLEGRO_KEY_TAB)
@@ -206,7 +193,9 @@ bool Game::handleKeyDown(int key, unsigned int modifiers) {
                (spawner.getPhase() == GamePhase::SURVIVAL || spawner.getPhase() == GamePhase::BOSS_FIGHT)) {
         strongAttack();
     }
+    if (!wasDown && key == ALLEGRO_KEY_I && !hero.pending()) invincible = !invincible;
     if (key == ALLEGRO_KEY_B && hero.pending() == 0 && spawner.getPhase() == GamePhase::SURVIVAL) {
+        practice = true;
         spawner.startBossFight(hero.snapshot());
     }
 
@@ -218,16 +207,14 @@ void Game::update(float dt) {
     MusicMode musicMode = MusicMode::MENU;
     if (ui.screen == Screen::PLAYING)
         musicMode = hero.pending() > 0 ? MusicMode::PAUSED : MusicMode::BATTLE;
-    else if (ui.screen == Screen::PAUSED)
+    else if (ui.screen == Screen::PAUSED || ui.screen == Screen::ABANDON)
         musicMode = MusicMode::PAUSED;
     music.sync(musicMode);
-    if (ui.screen == Screen::PLAYING) {
-        GamePhase phase = spawner.getPhase();
-
-        if (hero.pending() == 0 && (phase == GamePhase::SURVIVAL || phase == GamePhase::BOSS_FIGHT)) {
-            updateBattle(dt);
-        }
-    }
+    if (ui.screen != Screen::PLAYING) return;
+    const GamePhase phase = spawner.getPhase();
+    if (hero.pending() == 0 && (phase == GamePhase::SURVIVAL || phase == GamePhase::BOSS_FIGHT))
+        updateBattle(dt);
+    resolveBattleOutcome();
 }
 
 void Game::updateBattle(float dt) {
@@ -247,24 +234,42 @@ void Game::updateBattle(float dt) {
     auto combat = spawner.update(dt, player, hero.pickupRadius());
     ui.capture(dt, player.pos, spawner.getEnemies());
 
-    if (combat.slowDebuffApplied) {
-        ring.slow();
+    if (!invincible) {
+        if (combat.slowDebuffApplied) ring.slow();
+        hero.takeDamage(combat.damageToPlayer);
     }
-
-    hero.takeDamage(combat.damageToPlayer);
     if (!player.isAlive) spawner.notifyPlayerDied();
     hero.heal(combat.healGained);
     hero.gainExp(combat.expGained);
-    // 檢查是否進入勝利或戰敗結算，並發放局外升級金幣
-    auto phase = spawner.getPhase();
-    if (phase == GamePhase::VICTORY) {
-        ui.grantRunGold(spawner.getKillCount(), true);
-        ui.setScreen(Screen::VICTORY);
-    } else if (phase == GamePhase::GAME_OVER) {
-        ui.bossTimeout = spawner.getBossRemainingTime() <= 0.0f && player.isAlive;
-        ui.grantRunGold(spawner.getKillCount(), false);
-        ui.setScreen(Screen::DEFEAT);
+}
+
+void Game::resolveBattleOutcome() {
+    if (ui.screen != Screen::PLAYING) return;
+    const auto phase = spawner.getPhase();
+    const bool won = phase == GamePhase::VICTORY;
+    if (!won && phase != GamePhase::GAME_OVER) return;
+    if (won && hero.pending()) return;
+    if (practice) {
+        ui.setScreen(won ? Screen::PRACTICE_WIN : Screen::PRACTICE_LOSS);
+        return;
     }
+
+    auto &save = ui.save;
+    const auto &stage = ui.difficulty;
+    ui.lastRunGold = 3 * spawner.getKillCount() + int(ui.survivalTime / 2) + 2 * ui.perfectHits +
+                     (won ? stage.bonus() : 0);
+    const RunStats result{spawner.getKillCount(), ui.perfectHits, ui.lastRunGold};
+    if (!won) {
+        ui.bossTimeout = spawner.getBossRemainingTime() <= 0 && hero.snapshot().isAlive;
+        ui.setScreen(Screen::DEFEAT);
+    } else if (stage.stage == StageConfig::finalStage) {
+        ui.setScreen(Screen::COMPLETE);
+    } else {
+        hero.store(save.run);
+        ui.setScreen(Screen::VICTORY);
+    }
+    ui.summary = save.settle(result, won, stage);
+    ui.checkSave();
 }
 
 void Game::draw() {
@@ -276,7 +281,7 @@ void Game::draw() {
 
     auto view = viewport();
 
-    bool inGame = ui.screen == Screen::PLAYING || ui.screen == Screen::PAUSED;
+    bool inGame = ui.screen == Screen::PLAYING || ui.screen == Screen::PAUSED || ui.screen == Screen::ABANDON;
     if (inGame) drawWorld();
     // === 階段 2：重置攝影機，繪製固定在螢幕上的 HUD、升級選單與 GameUI 畫面 ===
     al_identity_transform(&transform);
@@ -285,8 +290,7 @@ void Game::draw() {
     al_use_transform(&transform);
 
     if (inGame) drawHud();
-    bool fullscreen = (al_get_display_flags(display) & ALLEGRO_FULLSCREEN_WINDOW) != 0;
-    ui.draw(font, spawner.getKillCount(), hero.currentLevel(), fullscreen);
+    ui.draw(font, spawner.getKillCount(), hero.currentLevel(), spriteAssets);
 
     al_flip_display();
 }
@@ -336,9 +340,10 @@ void Game::drawHud() {
     if (phase == GamePhase::SURVIVAL) {
         int sec = static_cast<int>(spawner.getElapsedTime());
         std::snprintf(hud, sizeof(hud),
-                      "TIME: %02d:%02d / 02:30   HP: %.0f/%.0f   LV: %d (%d/%d)   KILLS: %d   GOLD: %d   "
+                      "TIME: %02d:%02d / %02d:%02d   HP: %.0f/%.0f   LV: %d (%d/%d)   KILLS: %d   GOLD: %d   "
                       "[ESC: Pause]",
-                      sec / 60, sec % 60, hero.health(), hero.maxHealth(), hero.currentLevel(),
+                      sec / 60, sec % 60, StageConfig::survivalSeconds / 60, StageConfig::survivalSeconds % 60,
+                      hero.health(), hero.maxHealth(), hero.currentLevel(),
                       hero.experience(), hero.threshold(), spawner.getKillCount(), ui.save.gold);
     } else {
         std::snprintf(hud, sizeof(hud), "%s TIME LEFT: %.1fs   HP: %.0f/%.0f   LV: %d   KILLS: %d",
@@ -351,23 +356,26 @@ void Game::drawHud() {
     al_draw_text(font, al_map_rgb(255, 255, 255), 14, 11, 0, hud);
 
     drawMinimap();
+    if (invincible)
+        al_draw_text(font, al_map_rgb(255, 221, 95), 950, 174, ALLEGRO_ALIGN_CENTRE, "[I] INVINCIBLE");
+    al_draw_textf(font, al_map_rgb(104, 240, 210), 1010, 11, ALLEGRO_ALIGN_RIGHT,
+                  practice ? "TEST  %d/3" : "STAGE  %d/3", ui.difficulty.stage);
     upgrades::drawBuild(font, build, weapons.readyCombo(), weapons.perfectCount());
     if (ui.screen == Screen::PLAYING && hero.pending() > 0)
         upgrades::drawCards(font, build, hero.offerLevel(), hero.pending(), mouseX, mouseY);
 }
-
 
 void Game::updateDust(float dt, Vec2 pos, bool moving) {
     if (moving) {
         dustTimer -= dt;
         if (dustTimer <= 0) {
             dustTimer = 0.06f;
-            pos.x += std::uniform_int_distribution<int>(-6, 6)(dustRng);
-            pos.y += std::uniform_int_distribution<int>(11, 17)(dustRng);
+            // Leave each particle at the exact world position of the ring's center.
             dust.push_back({pos, dustLifetime});
         }
     }
-    for (auto &particle : dust) particle.life -= dt;
+    for (auto &particle : dust)
+        particle.life -= dt;
     dust.erase(std::remove_if(dust.begin(), dust.end(), [](const Dust &p) { return p.life <= 0; }),
                dust.end());
 }
@@ -375,17 +383,20 @@ void Game::updateDust(float dt, Vec2 pos, bool moving) {
 void Game::drawFloor(float camX, float camY) const {
     const float tileSize = 80.0f;
     int startCol = std::max(0, static_cast<int>(std::floor(camX / tileSize)));
-    int endCol   = std::min(static_cast<int>(WORLD_W / tileSize) - 1, static_cast<int>(std::ceil((camX + SCREEN_W) / tileSize)));
+    int endCol = std::min(static_cast<int>(WORLD_W / tileSize) - 1,
+                          static_cast<int>(std::ceil((camX + SCREEN_W) / tileSize)));
     int startRow = std::max(0, static_cast<int>(std::floor(camY / tileSize)));
-    int endRow   = std::min(static_cast<int>(WORLD_H / tileSize) - 1, static_cast<int>(std::ceil((camY + SCREEN_H) / tileSize)));
+    int endRow = std::min(static_cast<int>(WORLD_H / tileSize) - 1,
+                          static_cast<int>(std::ceil((camY + SCREEN_H) / tileSize)));
 
-    ALLEGRO_COLOR tileDark  = al_map_rgb(24, 29, 41);
+    ALLEGRO_COLOR tileDark = al_map_rgb(24, 29, 41);
     ALLEGRO_COLOR tileLight = al_map_rgb(33, 40, 56);
     for (int r = startRow; r <= endRow; ++r) {
         for (int c = startCol; c <= endCol; ++c) {
             float x = c * tileSize;
             float y = r * tileSize;
-            al_draw_filled_rectangle(x, y, x + tileSize, y + tileSize, ((r + c) % 2 == 0) ? tileDark : tileLight);
+            al_draw_filled_rectangle(x, y, x + tileSize, y + tileSize,
+                                     ((r + c) % 2 == 0) ? tileDark : tileLight);
         }
     }
 }
@@ -401,7 +412,7 @@ void Game::drawMinimap() const {
     al_draw_filled_rectangle(mapX, mapY, mapX + mapSize, mapY + mapSize, al_map_rgba(12, 16, 24, 180));
     al_draw_rectangle(mapX, mapY, mapX + mapSize, mapY + mapSize, al_map_rgb(100, 130, 170), 1.5f);
 
-    for (const auto& e : spawner.getEnemies()) {
+    for (const auto &e : spawner.getEnemies()) {
         if (e->isAlive()) {
             auto c = e->getCollider();
             float ex = mapX + c.center.x * mapScaleX;
