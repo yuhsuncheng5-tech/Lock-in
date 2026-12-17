@@ -5,6 +5,8 @@
 #include "Player.h"
 #include "TimingRing.h"
 #include "WeaponSystem.h"
+#include <random>
+#include <vector>
 class Game {
   public:
     Game() = default;
@@ -32,6 +34,14 @@ class Game {
     TimingRing ring;
     WaveSpawner spawner{WORLD_W, WORLD_H};
     WeaponSystem weapons{spawner};
+    struct Dust {
+        Vec2 pos;
+        float life;
+    };
+    static constexpr float dustLifetime = 0.35f;
+    std::vector<Dust> dust;
+    std::minstd_rand dustRng;
+    float dustTimer = 0;
     float mouseX = -1, mouseY = -1;
     bool keys[ALLEGRO_KEY_MAX] = {false};
     bool running = true;
@@ -49,5 +59,8 @@ class Game {
     void updateBattle(float dt);
     void draw();
     void drawWorld();
+    void updateDust(float dt, Vec2 pos, bool moving);
+    void drawFloor(float camX, float camY) const;
+    void drawMinimap() const;
     void drawHud();
 };

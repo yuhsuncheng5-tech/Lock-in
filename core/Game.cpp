@@ -61,6 +61,8 @@ void Game::run() {
 }
 
 void Game::resetGame() {
+    dust.clear();
+    dustTimer = 0;
     hero.reset({WORLD_W * 0.5f, WORLD_H * 0.5f}, ui.save);
     ring = {};
     weapons.reset();
@@ -238,6 +240,7 @@ void Game::updateBattle(float dt) {
 
     hero.move(dt, moveX, moveY, WORLD_W, WORLD_H);
     const auto &player = hero.snapshot();
+    updateDust(dt, player.pos, moveX != 0 || moveY != 0);
     weapons.update(dt, player.pos, hero.loadout(), ui.save.getDamageMultiplier());
 
     hero.regenerate(dt);
@@ -302,20 +305,11 @@ void Game::drawWorld() {
     al_translate_transform(&transform, view[1], view[2]);
     al_use_transform(&transform);
 
-    al_draw_filled_rectangle(0, 0, WORLD_W, WORLD_H, al_map_rgb(22, 26, 36));
-
-    const float gridStep = 80.0f;
-    float startX = std::max(0.0f, std::floor(camX / gridStep) * gridStep);
-    float endX = std::min(WORLD_W, camX + SCREEN_W + gridStep);
-    float startY = std::max(0.0f, std::floor(camY / gridStep) * gridStep);
-    float endY = std::min(WORLD_H, camY + SCREEN_H + gridStep);
-
-    ALLEGRO_COLOR gridColor = al_map_rgb(32, 38, 52);
-    for (float gx = startX; gx <= endX; gx += gridStep) {
-        al_draw_line(gx, startY, gx, endY, gridColor, 1.0f);
-    }
-    for (float gy = startY; gy <= endY; gy += gridStep) {
-        al_draw_line(startX, gy, endX, gy, gridColor, 1.0f);
+    drawFloor(camX, camY);
+    for (const auto &particle : dust) {
+        float t = particle.life / dustLifetime;
+        al_draw_filled_circle(particle.pos.x, particle.pos.y, 5.5f * t,
+                              al_map_rgba(190, 210, 235, static_cast<unsigned char>(140 * t)));
     }
 
     al_draw_rectangle(0, 0, WORLD_W, WORLD_H, al_map_rgb(200, 60, 60), 6.0f);
@@ -356,7 +350,68 @@ void Game::drawHud() {
     al_draw_filled_rectangle(0, 0, SCREEN_W, 32, al_map_rgba(10, 12, 18, 210));
     al_draw_text(font, al_map_rgb(255, 255, 255), 14, 11, 0, hud);
 
+    drawMinimap();
     upgrades::drawBuild(font, build, weapons.readyCombo(), weapons.perfectCount());
     if (ui.screen == Screen::PLAYING && hero.pending() > 0)
         upgrades::drawCards(font, build, hero.offerLevel(), hero.pending(), mouseX, mouseY);
+}
+
+
+void Game::updateDust(float dt, Vec2 pos, bool moving) {
+    if (moving) {
+        dustTimer -= dt;
+        if (dustTimer <= 0) {
+            dustTimer = 0.06f;
+            pos.x += std::uniform_int_distribution<int>(-6, 6)(dustRng);
+            pos.y += std::uniform_int_distribution<int>(11, 17)(dustRng);
+            dust.push_back({pos, dustLifetime});
+        }
+    }
+    for (auto &particle : dust) particle.life -= dt;
+    dust.erase(std::remove_if(dust.begin(), dust.end(), [](const Dust &p) { return p.life <= 0; }),
+               dust.end());
+}
+
+void Game::drawFloor(float camX, float camY) const {
+    const float tileSize = 80.0f;
+    int startCol = std::max(0, static_cast<int>(std::floor(camX / tileSize)));
+    int endCol   = std::min(static_cast<int>(WORLD_W / tileSize) - 1, static_cast<int>(std::ceil((camX + SCREEN_W) / tileSize)));
+    int startRow = std::max(0, static_cast<int>(std::floor(camY / tileSize)));
+    int endRow   = std::min(static_cast<int>(WORLD_H / tileSize) - 1, static_cast<int>(std::ceil((camY + SCREEN_H) / tileSize)));
+
+    ALLEGRO_COLOR tileDark  = al_map_rgb(24, 29, 41);
+    ALLEGRO_COLOR tileLight = al_map_rgb(33, 40, 56);
+    for (int r = startRow; r <= endRow; ++r) {
+        for (int c = startCol; c <= endCol; ++c) {
+            float x = c * tileSize;
+            float y = r * tileSize;
+            al_draw_filled_rectangle(x, y, x + tileSize, y + tileSize, ((r + c) % 2 == 0) ? tileDark : tileLight);
+        }
+    }
+}
+
+void Game::drawMinimap() const {
+    const auto &player = hero.snapshot();
+    const float mapSize = 120.0f;
+    const float mapX = SCREEN_W - mapSize - 14.0f;
+    const float mapY = 44.0f;
+    const float mapScaleX = mapSize / WORLD_W;
+    const float mapScaleY = mapSize / WORLD_H;
+
+    al_draw_filled_rectangle(mapX, mapY, mapX + mapSize, mapY + mapSize, al_map_rgba(12, 16, 24, 180));
+    al_draw_rectangle(mapX, mapY, mapX + mapSize, mapY + mapSize, al_map_rgb(100, 130, 170), 1.5f);
+
+    for (const auto& e : spawner.getEnemies()) {
+        if (e->isAlive()) {
+            auto c = e->getCollider();
+            float ex = mapX + c.center.x * mapScaleX;
+            float ey = mapY + c.center.y * mapScaleY;
+            al_draw_filled_circle(ex, ey, 2.0f, al_map_rgb(240, 80, 80));
+        }
+    }
+    if (player.isAlive) {
+        float px = mapX + player.pos.x * mapScaleX;
+        float py = mapY + player.pos.y * mapScaleY;
+        al_draw_filled_circle(px, py, 3.0f, al_map_rgb(70, 255, 160));
+    }
 }
