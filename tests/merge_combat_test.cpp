@@ -1,8 +1,11 @@
+// Enemy and battle integration tests.
+
 #include "WaveSpawner.h"
 #include <cassert>
 #include <cmath>
 #include <vector>
 
+// Check how difficulty settings affect combat.
 static void difficultyScaling() {
     PlayerSnapshot player{{1200, 1200}};
     WaveSpawner standard(2400, 2400), custom(2400, 2400);
@@ -26,6 +29,7 @@ static void difficultyScaling() {
     assert(std::abs(damage - 1.4f * boss.getContactDamage()) < 0.001f);
 }
 
+// Run difficulty and combat assertions through the spawner interface.
 int main() {
     difficultyScaling();
     PlayerSnapshot player;

@@ -1,15 +1,19 @@
+// Campaign file validation, recovery and reward accounting.
+
 #include "SaveData.h"
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 
+// Keep file-specific constants and helpers private.
 namespace {
 constexpr auto file = "lockin_campaign.cfg";
 constexpr auto backup = "lockin_campaign.cfg.bak";
 constexpr auto temp = "lockin_campaign.cfg.tmp";
 constexpr auto version = "LOCKIN_1";
 
+// Write a range as one space-separated line to the output stream.
 template <class Range> void writeRow(std::ostream &out, const Range &row) {
     for (auto n : row)
         out << n << ' ';
@@ -17,6 +21,7 @@ template <class Range> void writeRow(std::ostream &out, const Range &row) {
 }
 } // namespace
 
+// Load settings and campaign data, trying recovery if needed.
 SaveData::SaveData() {
     std::ifstream settings("lockin_settings.cfg");
     settings >> showColliders >> preferredFullscreen;
@@ -40,6 +45,7 @@ SaveData::SaveData() {
     }
 }
 
+// Validate the file at path and replace campaign data only on success.
 bool SaveData::read(const char *path) {
     std::ifstream in(path);
     std::string tag;
@@ -47,6 +53,7 @@ bool SaveData::read(const char *path) {
     SaveData data = *this;
     auto &r = data.run;
     auto &b = r.build;
+    // Read a bounded integer and flag the stream if it is invalid.
     auto number = [&](int limit) {
         int n = 0;
         if (!(in >> n) || n < 0 || n > limit) {
@@ -95,6 +102,7 @@ bool SaveData::read(const char *path) {
     return true;
 }
 
+// Write through a temporary file and return whether the campaign was saved.
 bool SaveData::save() {
     writeFailed = true;
     std::ofstream out(temp);
@@ -130,11 +138,13 @@ bool SaveData::save() {
     return true;
 }
 
+// Write collider and fullscreen preferences to the settings file.
 void SaveData::saveSettings() const {
     std::ofstream out("lockin_settings.cfg");
     out << showColliders << '\n' << preferredFullscreen << '\n';
 }
 
+// Return the gold cost for an item, or zero if unavailable.
 int SaveData::price(int item) const {
     if (item >= 0 && item < 3) {
         int rank = ranks()[item];
@@ -146,6 +156,7 @@ int SaveData::price(int item) const {
     return 0;
 }
 
+// Spend gold and save the upgrade only if the item is available and affordable.
 void SaveData::purchase(int item) {
     int cost = price(item);
     if (!cost || gold < cost) return;
@@ -172,6 +183,7 @@ void SaveData::purchase(int item) {
     save();
 }
 
+// Credit stage rewards, save or end the run and return cumulative stats.
 RunStats SaveData::settle(RunStats result, bool won, const StageConfig &stage) {
     gold += result.earned;
     run.totals.kills += result.kills;
@@ -192,11 +204,13 @@ RunStats SaveData::settle(RunStats result, bool won, const StageConfig &stage) {
     return summary;
 }
 
+// Clear the checkpoint and save the remaining permanent progress.
 void SaveData::endRun() {
     run = {};
     save();
 }
 
+// Clear wallet, permanent upgrades, records and checkpoint while keeping settings.
 void SaveData::resetAll() {
     gold = clears = bestScore = metaHpLv = metaDmgLv = metaSpdLv = 0;
     invalid = false;

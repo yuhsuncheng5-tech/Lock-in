@@ -1,11 +1,16 @@
+// Upgrade catalog, card data and player build interface.
+
 #pragma once
 #include <algorithm>
 #include <array>
 #include <random>
 #include <vector>
 
+// Group upgrade definitions and player build logic.
 namespace upgrades {
+// Identify automatic, yellow and green attack slots.
 enum Slot { Auto, Yellow, Green, Slots };
+// Index the attack forms and their independent upgrade ranks.
 enum Style {
     Shot,
     Chain,
@@ -24,11 +29,14 @@ enum Style {
     Ice,
     Styles
 };
+// Index the player's general stat upgrades.
 enum Stat { Health, Speed, Power, Haste, Focus, Magnet, Precision, Regen, Armor, Stats };
+// Describe one upgrade and its maximum rank.
 struct Trait {
     const char *label;
     int cap;
 };
+// Associate an attack style with its slot and available traits.
 struct Form {
     Slot slot;
     const char *name;
@@ -107,15 +115,19 @@ inline constexpr Form forms[] = {
      "Freeze nearby enemies",
      {{"Freeze time +0.4s", 3}, {"Radius +25%", 4}, {"Frozen damage +15%", 3}, {"Death shards +2", 3}}}};
 static_assert(std::size(forms) == Styles && std::size(stats) == Stats);
+// Select the rule used to interpret a card's indices.
 enum Kind { StatUp, Swap, Enhance, Rhythm };
+// Identify one stat, form swap, enhancement or rhythm bonus.
 struct Card {
     Kind kind;
     int id;
     int trait = 0;
+    // Return whether both cards select the same kind, ID and trait.
     bool operator==(const Card &b) const { return kind == b.kind && id == b.id && trait == b.trait; }
 };
 using Levels = std::array<int, 6>;
 
+// Store equipped forms, ranks, rhythm bonuses and pending offers.
 struct Build {
     std::array<Style, Slots> equipped{Shot, Energy, Wave};
     std::array<Levels, Styles> rank{};
@@ -124,12 +136,18 @@ struct Build {
     int rerolls = 2;
     Style lastSwap = Wave;
     std::array<Card, 3> cards{};
+    // Return the damage multiplier from power ranks.
     float power() const { return 1 + 0.15f * stat[Power]; }
+    // Return the perfect timing window in pixels on either side of the target.
     float tolerance() const { return 6 * (1 + 0.12f * stat[Precision]); }
+    // Return the strong attack cooldown multiplier after focus upgrades.
     float cooldown() const { return 1 - 0.08f * stat[Focus]; }
+    // Return the automatic attack interval multiplier after haste upgrades.
     float tempo() const { return 1 - 0.10f * stat[Haste]; }
 
+    // Use level and RNG to fill three choices, spending a reroll only when requested and available.
     void deal(int level, std::mt19937 &rng, bool reroll = false);
+    // Apply one offered card to the matching stat, slot, trait or rhythm bonus.
     void apply(Card c);
 };
 } // namespace upgrades

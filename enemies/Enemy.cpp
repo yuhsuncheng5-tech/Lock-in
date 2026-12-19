@@ -1,9 +1,12 @@
+// Enemy construction, attack decisions and visual telegraphs.
+
 #include <stdexcept>
 #include "Enemy.h"
 #include "SpriteAssets.h"
 #include <cmath>
 #include <algorithm>
 
+// Keep file-specific constants and helpers private.
 namespace {
 constexpr float normalWindup = 0.275f;
 constexpr float bossWindup = 0.35f;
@@ -25,6 +28,7 @@ constexpr float bossAoeRadius = 175.0f;
 constexpr float bossAoeChargeTime = 0.95f;
 
 // A floating crystal eye with six orbiting facets. The eye tracks the cast direction.
+// Draw the turret eye from facing, size, animation time, charge and hit state.
 void drawCrystalEye(Vec2 center, Vec2 aim, float r, float time, float charge, bool hit) {
     const auto ink = al_map_rgb(24, 14, 46);
     const auto light = hit ? al_map_rgb(255, 255, 255) : al_map_rgb(220, 175, 255);
@@ -51,6 +55,7 @@ void drawCrystalEye(Vec2 center, Vec2 aim, float r, float time, float charge, bo
 }
 } // namespace
 
+// Create and return the requested enemy at spawn with scaled HP.
 std::unique_ptr<Enemy> makeEnemy(EnemyType type, Vec2 spawn, float hpScale) {
     switch (type) {
     case EnemyType::NORMAL:
@@ -66,6 +71,7 @@ std::unique_ptr<Enemy> makeEnemy(EnemyType type, Vec2 spawn, float hpScale) {
     }
     throw std::invalid_argument("Unknown enemy type");
 }
+// Set the Slime spawn position, scaled HP and combat stats.
 Slime::Slime(Vec2 spawn, float hpScale) : Enemy(EnemyType::NORMAL, spawn) {
     radius = 16.0f;
     speed = 95.0f;
@@ -73,6 +79,7 @@ Slime::Slime(Vec2 spawn, float hpScale) : Enemy(EnemyType::NORMAL, spawn) {
     contactDamage = 10.0f * 2;
     expReward = 10;
 }
+// Set the Tank spawn position, scaled HP and combat stats.
 Tank::Tank(Vec2 spawn, float hpScale) : Enemy(EnemyType::TANK, spawn) {
     radius = 26.0f;
     speed = 55.0f;
@@ -80,6 +87,7 @@ Tank::Tank(Vec2 spawn, float hpScale) : Enemy(EnemyType::TANK, spawn) {
     contactDamage = 20.0f * 2;
     expReward = 35;
 }
+// Set the Charger spawn position, scaled HP and combat stats.
 Charger::Charger(Vec2 spawn, float hpScale) : Enemy(EnemyType::CHARGER, spawn) {
     radius = 37.5f;
     speed = 105.0f;
@@ -88,6 +96,7 @@ Charger::Charger(Vec2 spawn, float hpScale) : Enemy(EnemyType::CHARGER, spawn) {
     expReward = 22;
     skillCooldown = 1.0f;
 }
+// Set the CrystalTurret spawn position, scaled HP and combat stats.
 CrystalTurret::CrystalTurret(Vec2 spawn, float hpScale) : Enemy(EnemyType::RANGED, spawn) {
     radius = 22.5f;
     speed = 82.0f;
@@ -96,6 +105,7 @@ CrystalTurret::CrystalTurret(Vec2 spawn, float hpScale) : Enemy(EnemyType::RANGE
     expReward = 24;
     skillCooldown = 1.1f;
 }
+// Set the Boss spawn position, scaled HP and combat stats.
 Boss::Boss(Vec2 spawn, float hpScale) : Enemy(EnemyType::BOSS, spawn) {
     radius = 46.0f;
     speed = 80.0f;
@@ -104,10 +114,12 @@ Boss::Boss(Vec2 spawn, float hpScale) : Enemy(EnemyType::BOSS, spawn) {
     expReward = 500;
     skillCooldown = 2.0f;
 }
+// Move by delta and clamp the enemy to the world bounds.
 void Enemy::displace(Vec2 delta, float width, float height) {
     pos.x = std::clamp(pos.x + delta.x, radius, width - radius);
     pos.y = std::clamp(pos.y + delta.y, radius, height - radius);
 }
+// Return the boss phase based on remaining HP.
 int Boss::getBossPhase() const {
     if (type != EnemyType::BOSS || maxHp <= 0.0f) return 1;
     float ratio = hp / maxHp;
@@ -116,6 +128,7 @@ int Boss::getBossPhase() const {
     return 1;                     // 第一階段：基礎追蹤與近戰揮擊
 }
 
+// Switch AI state and initialize its duration and hit tracking.
 void Enemy::enterState(EnemyAIState nextState, float duration) {
     aiState = nextState;
     stateTimer = duration;
@@ -123,6 +136,7 @@ void Enemy::enterState(EnemyAIState nextState, float duration) {
     hasHitThisAction = false;
 }
 
+// Write the pending shot origin and direction once, returning false if none is ready.
 bool Enemy::consumeProjectileRequest(Vec2 &outOrigin, Vec2 &outDir) {
     if (!pendingProjectile) return false;
     pendingProjectile = false;
@@ -131,6 +145,7 @@ bool Enemy::consumeProjectileRequest(Vec2 &outOrigin, Vec2 &outDir) {
     return true;
 }
 
+// Step the AI using the player snapshot and return damage dealt to the player.
 float Enemy::update(float dt, const PlayerSnapshot &player) {
 
     if (!status.advance(dt)) return 0;
@@ -270,6 +285,7 @@ float Enemy::update(float dt, const PlayerSnapshot &player) {
     return 0.0f;
 }
 
+// Begin a dash windup if ready and in range, returning true when started.
 bool Charger::trySkill(float, float dist, Vec2 dirToPlayer) {
     // A. 衝刺怪進入射程且冷卻完畢 -> 切換至蓄力預警
     if (skillCooldown <= 0.0f && dist <= chargerTriggerRange) {
@@ -280,6 +296,7 @@ bool Charger::trySkill(float, float dist, Vec2 dirToPlayer) {
 
     return false;
 }
+// Handle ranged combat and return false outside casting range.
 bool CrystalTurret::trySkill(float dt, float dist, Vec2 dirToPlayer) {
     // B. 遠程法師進入施法射程
     if (dist <= rangedAttackRange) {
@@ -297,6 +314,7 @@ bool CrystalTurret::trySkill(float dt, float dist, Vec2 dirToPlayer) {
 
     return false;
 }
+// Start a phase-specific dash or slam and return whether it began.
 bool Boss::trySkill(float, float dist, Vec2 dirToPlayer) {
     // C. Boss 依階段觸發專屬技能
     if (skillCooldown <= 0.0f) {
@@ -313,11 +331,13 @@ bool Boss::trySkill(float, float dist, Vec2 dirToPlayer) {
 
     return false;
 }
+// Draw the crystal eye using cast progress and report success.
 bool CrystalTurret::drawBody(const SpriteAssets &, float, float, float castProgress) const {
     drawCrystalEye(pos, actionDirection, radius, animationTime, castProgress, hitFlashTimer > 0.0f);
 
     return true;
 }
+// Draw the slime action frame and report whether a sprite was available.
 bool Slime::drawBody(const SpriteAssets &spriteAssets, float drawX, float drawY, float charge) const {
     SpriteAssets::SlimeAction action = SpriteAssets::IDLE;
     int frame = 0;
@@ -339,11 +359,13 @@ bool Slime::drawBody(const SpriteAssets &spriteAssets, float drawX, float drawY,
     return spriteAssets.drawSlime(action, facing, frame, drawX, drawY, radius * 6.0f) ||
            Enemy::drawBody(spriteAssets, drawX, drawY, charge);
 }
+// Draw the selected sprite and return whether a fallback can be skipped.
 bool Enemy::drawBody(const SpriteAssets &spriteAssets, float drawX, float drawY, float) const {
     return spriteAssets.drawAsset(type == EnemyType::CHARGER ? SpriteAssets::Skeleton : SpriteAssets::Monster,
                                   facing, animationTime, drawX, drawY, radius * 3.0f,
                                   aiState == EnemyAIState::CHASE || aiState == EnemyAIState::DASH);
 }
+// Draw the body, attack warnings and HP bar using shared sprites.
 void Enemy::draw(const SpriteAssets &spriteAssets) const {
     if (!isAlive()) return;
 
@@ -474,6 +496,7 @@ void Enemy::draw(const SpriteAssets &spriteAssets) const {
     }
 }
 
+// Subtract incoming damage and return true on a killing hit.
 bool Enemy::takeDamage(float amount) {
     if (!isAlive()) return false;
 

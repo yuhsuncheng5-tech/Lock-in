@@ -1,5 +1,8 @@
+// Weapon effects in world coordinates.
+
 #include "WeaponSystem.h"
 
+// Draw persistent weapon effects beneath the actors.
 void WeaponSystem::drawGround() const {
     using namespace upgrades;
     for (const auto &f : fields) {
@@ -33,6 +36,7 @@ void WeaponSystem::drawGround() const {
             al_draw_circle(ev.p.x, ev.p.y, 68, al_map_rgb(245, 217, 80), 2);
 }
 
+// Draw shots, orbiting weapons and hit flashes above the ground.
 void WeaponSystem::draw() const {
     using namespace upgrades;
     auto cyan = al_map_rgb(105, 235, 255), gold = al_map_rgb(255, 193, 35);

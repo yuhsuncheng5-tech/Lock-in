@@ -1,5 +1,8 @@
+// Target selection, hit resolution and attack scheduling.
+
 #include "WeaponSystem.h"
 
+// Return the closest live enemy in range outside the skip list, or null.
 Enemy *WeaponSystem::nearest(Vec2 p, float range, const std::vector<Id> &skip) {
     Enemy *target = nullptr;
     for (const auto &ptr : world.getEnemies()) {
@@ -14,6 +17,7 @@ Enemy *WeaponSystem::nearest(Vec2 p, float range, const std::vector<Id> &skip) {
     return target;
 }
 
+// Apply damage and queue any burn or frost effects triggered by a kill.
 void WeaponSystem::hit(Enemy &enemy, float damage) {
     if (!enemy.isAlive()) return;
     const auto &status = enemy.effects();
@@ -29,11 +33,13 @@ void WeaponSystem::hit(Enemy &enemy, float damage) {
     }
 }
 
+// Push the enemy along dir with reduced displacement for bosses.
 void WeaponSystem::move(Enemy &enemy, Vec2 dir, float amount) {
     if (enemy.isBoss()) amount *= 0.15f;
     world.displace(enemy, {dir.x * amount, dir.y * amount});
 }
 
+// Return the effective range of the equipped automatic weapon.
 float WeaponSystem::autoRange(const upgrades::Build &build) {
     using namespace upgrades;
     if (build.equipped[Auto] == Slash) return 150 + 30 * build.rank[Slash][2];
@@ -41,6 +47,7 @@ float WeaponSystem::autoRange(const upgrades::Build &build) {
     return 280;
 }
 
+// Clear active attacks, timers and combo progress for a new stage.
 void WeaponSystem::reset() {
     projectiles.clear();
     children.clear();
@@ -53,6 +60,7 @@ void WeaponSystem::reset() {
     miss();
 }
 
+// Try the green or yellow attack with the permanent damage factor. Return false on failed cast.
 bool WeaponSystem::strong(bool perfect, Vec2 p, const upgrades::Build &build, float meta) {
     using namespace upgrades;
     Style s = build.equipped[perfect ? Green : Yellow];
@@ -70,6 +78,7 @@ bool WeaponSystem::strong(bool perfect, Vec2 p, const upgrades::Build &build, fl
     return true;
 }
 
+// Step delayed attacks, automatic fire and active effects for dt seconds.
 void WeaponSystem::update(float dt, Vec2 p, const upgrades::Build &build, float meta) {
     using namespace upgrades;
     for (auto &f : flashes)

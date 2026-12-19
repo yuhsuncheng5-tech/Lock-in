@@ -1,9 +1,13 @@
+// Persistent fields and damage over time.
+
 #include "WeaponSystem.h"
 
+// Start a field burn on a living enemy if it is not already burning.
 void WeaponSystem::ignite(Enemy &enemy, const Field &field) {
     if (enemy.isAlive()) enemy.effects().ignite(field.power, field.spread);
 }
 
+// Tick burns and area effects for dt seconds and discard expired fields.
 void WeaponSystem::updateFields(float dt) {
     using namespace upgrades;
     // Finish the previous burn before checking contact with still-live patches.

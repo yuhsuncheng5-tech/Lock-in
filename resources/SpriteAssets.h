@@ -1,3 +1,5 @@
+// Shared bitmap cache and directional animation helpers.
+
 #pragma once
 #include <allegro5/allegro.h>
 #include <allegro5/allegro_image.h>
@@ -6,17 +8,25 @@
 #include <cstdio>
 
 // CC0 sprites are loaded once and shared by all instances.
+// Own the character frames and slime sheet used by all actors.
 struct SpriteAssets {
+    // Initialize an empty bitmap cache.
     SpriteAssets() = default;
+    // Prevent copying owned bitmap handles.
     SpriteAssets(const SpriteAssets &) = delete;
+    // Disallow assignment to keep resource ownership unique.
     SpriteAssets &operator=(const SpriteAssets &) = delete;
+    // Release all cached bitmaps.
     ~SpriteAssets() { clear(); }
+    // Index the character frame sets.
     enum Asset { Hero, Skeleton, Monster, types };
     static constexpr int directions = 4, frames = 4;
+    // Select the slime pose sequence.
     enum SlimeAction { WALK, HURT, ATTACK, IDLE, SLIME_ACTION_COUNT };
     std::array<std::array<std::array<ALLEGRO_BITMAP *, frames>, directions>, types> images{};
     ALLEGRO_BITMAP *slime = nullptr;
 
+    // Replace cached bitmaps with frames from the game assets.
     void load() {
         clear();
         const char *names[] = {"Hero", "Skeleton", "Monster"};
@@ -34,6 +44,7 @@ struct SpriteAssets {
                 }
         slime = al_load_bitmap("assets/cc0/slime.png");
     }
+    // Destroy loaded bitmaps and reset their handles.
     void clear() {
         if (slime) al_destroy_bitmap(slime);
         slime = nullptr;
@@ -44,9 +55,11 @@ struct SpriteAssets {
                     image = nullptr;
                 }
     }
+    // Draw the hero for the supplied facing and time, returning false if unavailable.
     bool drawHero(float time, float x, float y, float size, bool moving, int facing) const {
         return drawAsset(Hero, facing, time, x, y, size, moving);
     }
+    // Map action, facing and frame to a sheet pose and report whether it was drawn.
     bool drawSlime(SlimeAction action, int direction, int frame, float x, float y, float size) const {
         if (!slime || al_get_bitmap_width(slime) != 64 || al_get_bitmap_height(slime) != 128 ||
             direction < 0 || direction >= 4)
@@ -60,6 +73,7 @@ struct SpriteAssets {
                                      x - size * 0.5f, y - size * 0.5f, size, size, 0);
         return true;
     }
+    // Draw a scaled character frame or return false if its direction or image is unavailable.
     bool drawAsset(Asset assetType, int dir, float time, float x, float y, float size, bool moving) const {
         if (dir < 0 || dir >= directions) return false;
         int frame = static_cast<int>(time * (moving ? 8.0f : 5.0f)) % frames;
@@ -73,6 +87,7 @@ struct SpriteAssets {
     }
 };
 
+// Map the dominant movement axis to a facing, keeping the previous one at rest.
 inline int spriteDirection(float dx, float dy, int previous) {
     if (std::abs(dx) < 0.001f && std::abs(dy) < 0.001f) return previous;
     if (std::abs(dx) > std::abs(dy)) return dx < 0 ? 2 : 3;

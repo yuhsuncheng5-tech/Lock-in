@@ -1,10 +1,14 @@
+// Drop attraction, rendering and one-time collection.
+
 #include "DropItem.h"
 #include <cmath>
 
+// Create an uncollected drop with the given reward and position.
 DropItem::DropItem(DropType type, Vec2 spawnPos, int value) : type(type), pos(spawnPos), value(value) {
     radius = (type == DropType::EXP_GEM) ? 6.0f : 9.0f;
 }
 
+// Move toward the player for dt seconds when inside magnet range.
 void DropItem::update(float dt, const PlayerSnapshot &player, float magnetRadius) {
     if (collected || !player.isAlive) return;
 
@@ -27,6 +31,7 @@ void DropItem::update(float dt, const PlayerSnapshot &player, float magnetRadius
     }
 }
 
+// Draw the pickup according to its reward type.
 void DropItem::draw() const {
     if (collected) return;
 
@@ -46,6 +51,7 @@ void DropItem::draw() const {
     }
 }
 
+// Mark the first live player overlap as collected and return true only then.
 bool DropItem::checkPickup(const PlayerSnapshot &player) {
     if (collected || !player.isAlive) return false;
 

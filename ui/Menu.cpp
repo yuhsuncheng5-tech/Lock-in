@@ -1,9 +1,12 @@
+// Menu rows, navigation and difficulty editing.
+
 #include "GameUI.h"
 
 using Action = UiAction;
 using Page = Screen;
 
 // The same rows drive drawing, keyboard navigation and mouse hit testing.
+// Build the current rows shared by rendering and input.
 std::vector<GameUI::Button> GameUI::buttons() const {
     const Button menu{"MAIN MENU", Page::MENU}, shop{"UPGRADES", Page::UPGRADES};
     const Button fresh{"NEW RUN", save.hasRun() ? Page::REPLACE : Page::DIFFICULTY};
@@ -67,16 +70,19 @@ std::vector<GameUI::Button> GameUI::buttons() const {
     }
 }
 
+// Return the number of rows on the current screen.
 int GameUI::optionCount() const {
     return int(buttons().size());
 }
 
+// Remember the current page and show the retry screen after a failed write.
 void GameUI::checkSave() {
     if (!save.writeFailed || screen == Page::SAVE_ERROR) return;
     afterRetry = screen;
     setScreen(Page::SAVE_ERROR);
 }
 
+// Process a row index and return any command left for the game.
 UiAction GameUI::activate(int index) {
     auto rows = buttons();
     if (index < 0 || index >= int(rows.size()) || !rows[index].enabled) return Action::NONE;
@@ -115,6 +121,7 @@ UiAction GameUI::activate(int index) {
     return Action::NONE;
 }
 
+// Handle a key code and return the resulting menu command.
 UiAction GameUI::key(int key) {
     int count = optionCount();
     if (!count) return Action::NONE;
@@ -134,11 +141,13 @@ UiAction GameUI::key(int key) {
     return Action::NONE;
 }
 
+// Return the horizontal half-size of the current menu buttons.
 float GameUI::halfWidth() const {
     if (screen == Page::DIFFICULTY) return 232;
     return screen == Page::UPGRADES ? 210 : 147;
 }
 
+// Return the vertical position of a menu row by index.
 float GameUI::buttonY(int i) const {
     switch (screen) {
     case Page::DIFFICULTY:
@@ -157,6 +166,7 @@ float GameUI::buttonY(int i) const {
     }
 }
 
+// Hit-test a logical screen point and return the resulting command.
 UiAction GameUI::click(float x, float y) {
     mouse(x, y);
     if (screen == Page::PAUSED && slime.click({x, y})) return Action::NONE;
@@ -175,13 +185,16 @@ UiAction GameUI::click(float x, float y) {
     return Action::NONE;
 }
 
+// Keep file-specific constants and helpers private.
 namespace {
 constexpr std::array<int, 3> presets[] = {{0, 0, 0}, {2, 0, 0}, {0, 1, 2}, {2, 2, 2}};
+// Return the matching difficulty preset index or four for custom settings.
 int presetIndex(const StageConfig &config) {
     return int(std::find(std::begin(presets), std::end(presets), config.risk) - std::begin(presets));
 }
 } // namespace
 
+// Cycle a preset or change one risk value by the signed step.
 void GameUI::adjust(int row, int step) {
     if (row == 0) {
         int i = presetIndex(difficulty);
@@ -192,6 +205,7 @@ void GameUI::adjust(int row, int step) {
     }
 }
 
+// Draw the selected risk levels and resulting stage modifiers.
 void GameUI::drawDifficulty(ALLEGRO_FONT *font, const std::vector<Button> &rows) const {
     const auto mint = al_map_rgb(104, 240, 210), gold = al_map_rgb(255, 211, 106),
                white = al_map_rgb(225, 237, 249);

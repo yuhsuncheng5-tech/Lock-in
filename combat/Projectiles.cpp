@@ -1,5 +1,8 @@
+// Projectile travel and contact effects.
+
 #include "WeaponSystem.h"
 
+// Fire a spread from p toward the target using the action's ranks.
 void WeaponSystem::volley(Vec2 p, Vec2 target, Action action) {
     float center = std::atan2(target.y - p.y, target.x - p.x);
     int count = 1 + action.levels[0];
@@ -11,6 +14,7 @@ void WeaponSystem::volley(Vec2 p, Vec2 target, Action action) {
     }
 }
 
+// Return the impact handler for a style, or null for a plain hit.
 WeaponSystem::ImpactEffect WeaponSystem::effectFor(Style style) {
     using namespace upgrades;
     switch (style) {
@@ -33,6 +37,7 @@ WeaponSystem::ImpactEffect WeaponSystem::effectFor(Style style) {
     }
 }
 
+// Record contact, apply damage and stop the shot unless its handler continues it.
 void WeaponSystem::impact(Projectile &projectile, Enemy &enemy) {
     using namespace upgrades;
     auto &action = projectile.skill;
@@ -50,6 +55,7 @@ void WeaponSystem::impact(Projectile &projectile, Enemy &enemy) {
     if (!effect || !(this->*effect)(projectile, enemy, blast)) projectile.remaining = 0;
 }
 
+// Leave fire at the impact point and return false to consume the shot.
 bool WeaponSystem::onFire(Projectile &projectile, Enemy &, float) {
     using namespace upgrades;
 
@@ -74,6 +80,7 @@ bool WeaponSystem::onFire(Projectile &projectile, Enemy &, float) {
     return false;
 }
 
+// Create a pulling field and return false to stop the projectile.
 bool WeaponSystem::onGravity(Projectile &projectile, Enemy &, float) {
     using namespace upgrades;
 
@@ -85,6 +92,7 @@ bool WeaponSystem::onGravity(Projectile &projectile, Enemy &, float) {
     return false;
 }
 
+// Apply cold effects to the target and return false to stop the shot.
 bool WeaponSystem::onFrost(Projectile &projectile, Enemy &enemy, float) {
     using namespace upgrades;
 
@@ -103,6 +111,7 @@ bool WeaponSystem::onFrost(Projectile &projectile, Enemy &enemy, float) {
     return false;
 }
 
+// Resolve the energy burst using the blast radius and consume the shot.
 bool WeaponSystem::onEnergy(Projectile &projectile, Enemy &enemy, float blast) {
     using namespace upgrades;
 
@@ -118,6 +127,7 @@ bool WeaponSystem::onEnergy(Projectile &projectile, Enemy &enemy, float blast) {
     return false;
 }
 
+// Queue child shots within the split limit and consume the parent.
 bool WeaponSystem::onSplit(Projectile &projectile, Enemy &, float) {
     using namespace upgrades;
 
@@ -139,6 +149,7 @@ bool WeaponSystem::onSplit(Projectile &projectile, Enemy &, float) {
     return false;
 }
 
+// Return true if the shot can continue through this target.
 bool WeaponSystem::onPierce(Projectile &projectile, Enemy &, float) {
     using namespace upgrades;
 
@@ -153,6 +164,7 @@ bool WeaponSystem::onPierce(Projectile &projectile, Enemy &, float) {
     return false;
 }
 
+// Redirect to another eligible target and return whether the shot continues.
 bool WeaponSystem::onBounce(Projectile &projectile, Enemy &, float) {
     using namespace upgrades;
 
@@ -170,6 +182,7 @@ bool WeaponSystem::onBounce(Projectile &projectile, Enemy &, float) {
     return false;
 }
 
+// Sweep shots over dt seconds, resolve first contacts and merge new shots.
 void WeaponSystem::updateProjectiles(float dt) {
     for (auto &projectile : projectiles) {
         float step = std::min(600 * dt, projectile.remaining);
@@ -194,6 +207,7 @@ void WeaponSystem::updateProjectiles(float dt) {
         projectile.remaining -= step;
         if (first) impact(projectile, *first);
     }
+    // Remove shots that stopped on impact or ran out of range.
     projectiles.erase(std::remove_if(projectiles.begin(), projectiles.end(),
                                      [](auto &projectile) { return projectile.remaining <= 0; }),
                       projectiles.end());

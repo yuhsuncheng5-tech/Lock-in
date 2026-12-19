@@ -1,7 +1,10 @@
+// Deterministic combat regression trace.
+
 #include "WeaponSystem.h"
 #include <cstdio>
 using namespace upgrades;
 // Repeatable 20-second encounters. Keep the seed, update order and output format stable.
+// Write frame data for all 125 attack combinations to standard output.
 int main() {
     for (int seed = 0; seed < 125; seed++) {
         std::srand(seed);

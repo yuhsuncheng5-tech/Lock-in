@@ -1,18 +1,23 @@
+// Slime jump paths, pointer interaction and animation.
+
 #include "PauseSlime.h"
 #include "SpriteAssets.h"
 #include <allegro5/allegro_primitives.h>
 #include <algorithm>
 #include <cmath>
 
+// Sample a value between the given bounds using the mascot's own generator.
 float PauseSlime::random(float low, float high) {
     return std::uniform_real_distribution<float>(low, high)(rng);
 }
 
+// Return the screen position including the current jump height.
 Vec2 PauseSlime::position() const {
     float t = duration > 0 ? flight / duration : 0;
     return {ground.x, ground.y - 4 * height * t * (1 - t)};
 }
 
+// Return true and trigger an escape response if the point hits the slime.
 bool PauseSlime::click(Vec2 point) {
     Vec2 body = position();
     float dx = body.x - point.x, dy = body.y - point.y;
@@ -25,6 +30,7 @@ bool PauseSlime::click(Vec2 point) {
     return true;
 }
 
+// Choose a jump arc that avoids the pause controls and title.
 void PauseSlime::jump() {
     Vec2 heading = startled ? escape : direction;
     float angle = std::atan2(heading.y, heading.x);
@@ -52,6 +58,7 @@ void PauseSlime::jump() {
     wait = 0.05f;
 }
 
+// Advance jump, rest and ripple timers by dt seconds.
 void PauseSlime::update(float dt) {
     ripple = std::max(0.f, ripple - dt);
     if (duration == 0) {
@@ -68,6 +75,7 @@ void PauseSlime::update(float dt) {
     }
 }
 
+// Draw the slime at its animated position using the shared sprites.
 void PauseSlime::draw(const SpriteAssets &sprites) const {
     Vec2 body = position();
     float lift = ground.y - body.y;

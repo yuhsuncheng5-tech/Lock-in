@@ -1,18 +1,24 @@
+// Level-up card layout, rendering and hit tests.
+
 #pragma once
 #include "UpgradeSystem.h"
 #include <allegro5/allegro_font.h>
 #include <allegro5/allegro_primitives.h>
 
+// Provide screen helpers for upgrade selection.
 namespace upgrades {
+// Return the zero-based card under the cursor or -1 outside all cards.
 inline int cardAt(float x, float y) {
     for (int i = 0; i < 3; ++i)
         if (x >= 71 + i * 302 && x <= 349 + i * 302 && y >= 258 && y <= 452) return i;
     return -1;
 }
+// Return whether the cursor is inside the reroll button.
 inline bool rerollAt(float x, float y) {
     return x >= 396 && x <= 628 && y >= 490 && y <= 534;
 }
 
+// Draw the currently equipped attack forms.
 inline void drawBuild(ALLEGRO_FONT *font, const Build &b, bool combo, int streak) {
     al_draw_filled_rectangle(0, 32, 1024, 56, al_map_rgba(9, 12, 27, 212));
     ALLEGRO_COLOR palette[] = {al_map_rgb(128, 220, 255), al_map_rgb(255, 210, 85), al_map_rgb(93, 243, 167)};
@@ -23,6 +29,7 @@ inline void drawBuild(ALLEGRO_FONT *font, const Build &b, bool combo, int streak
         al_draw_textf(font, palette[1], 670, 40, 0, combo ? "NEXT GREEN +%d%%" : "Y > G +%d%%", 30 * b.combo);
     if (b.resonance) al_draw_textf(font, palette[2], 1008, 40, ALLEGRO_ALIGN_RIGHT, "PERFECT %d/3", streak);
 }
+// Draw the three upgrade choices and reroll control for the current build.
 inline void drawCards(ALLEGRO_FONT *font, const Build &b, int level, int left, float mx, float my) {
     auto white = al_map_rgb(240, 245, 255), gray = al_map_rgb(176, 195, 217);
     ALLEGRO_COLOR palette[] = {al_map_rgb(115, 195, 255), al_map_rgb(200, 145, 255), al_map_rgb(255, 185, 86),

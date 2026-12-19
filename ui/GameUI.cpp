@@ -1,4 +1,7 @@
+// Menu animation, replay sampling and screen rendering.
+
 #include "GameUI.h"
+// Initialize the menu particles and show a warning for invalid saves.
 GameUI::GameUI() {
     if (save.invalid) setScreen(Screen::INVALID);
 
@@ -9,6 +12,7 @@ GameUI::GameUI() {
     }
 }
 
+// Clear stage counters and replay history.
 void GameUI::resetRun() {
     perfectHits = 0;
     survivalTime = 0;
@@ -18,6 +22,7 @@ void GameUI::resetRun() {
     sampleTimer = 0;
 }
 
+// Advance screen time and animate the active page for dt seconds.
 void GameUI::update(float dt) {
     elapsed += dt;
     if (screen == Screen::PAUSED) slime.update(dt);
@@ -31,6 +36,7 @@ void GameUI::update(float dt) {
         }
 }
 
+// Record nearby positions every tenth of a second and retain five seconds of replay.
 void GameUI::capture(float dt, Vec2 player, const EnemyList &enemies) {
     survivalTime += dt;
     sampleTimer += dt;
@@ -48,6 +54,7 @@ void GameUI::capture(float dt, Vec2 player, const EnemyList &enemies) {
     if (replay.size() > 50) replay.erase(replay.begin());
 }
 
+// Render the current page using the supplied font, stats and sprites.
 void GameUI::draw(ALLEGRO_FONT *font, int kills, int level, const SpriteAssets &sprites) const {
     if (screen == Screen::PLAYING) return;
     al_draw_filled_rectangle(0, 0, 1024, 720, al_map_rgba(8, 12, 24, 235));
@@ -116,6 +123,7 @@ void GameUI::draw(ALLEGRO_FONT *font, int kills, int level, const SpriteAssets &
     al_draw_text(font, al_map_rgb(160, 180, 195), 512, 690, ALLEGRO_ALIGN_CENTRE, "MOUSE OR UP/DOWN + ENTER");
 }
 
+// Render the two supplied title strings using the screen animation.
 void GameUI::title(ALLEGRO_FONT *font, const char *a, const char *b) const {
     ALLEGRO_TRANSFORM original = *al_get_current_transform(), heading;
     al_identity_transform(&heading);
@@ -128,6 +136,7 @@ void GameUI::title(ALLEGRO_FONT *font, const char *a, const char *b) const {
     al_draw_text(font, al_map_rgb(195, 210, 220), 512, 140, ALLEGRO_ALIGN_CENTRE, b);
 }
 
+// Draw the animated star effect for the result screen.
 void GameUI::drawStars() const {
     int count = 5 + std::min(perfectHits, 35);
     for (int i = 0; i < count; ++i) {
@@ -139,6 +148,7 @@ void GameUI::drawStars() const {
     }
 }
 
+// Plot the recorded player and enemies on the defeat screen.
 void GameUI::drawReplay() const {
     al_draw_rectangle(290, 250, 734, 465, al_map_rgb(90, 140, 155), 1);
     if (replay.empty()) return;
@@ -152,6 +162,7 @@ void GameUI::drawReplay() const {
     }
 }
 
+// Draw the outcome and player statistics for the finished stage.
 void GameUI::drawResult(ALLEGRO_FONT *font, int kills, int level) const {
     auto info = al_map_rgb(186, 220, 238);
     const bool practice = screen == Screen::PRACTICE_WIN || screen == Screen::PRACTICE_LOSS;
@@ -180,6 +191,7 @@ void GameUI::drawResult(ALLEGRO_FONT *font, int kills, int level) const {
         drawReplay();
 }
 
+// Draw saved campaign progress with the supplied font.
 void GameUI::drawProgress(ALLEGRO_FONT *font) const {
     auto info = al_map_rgb(186, 220, 238);
     if (save.hasRun()) {

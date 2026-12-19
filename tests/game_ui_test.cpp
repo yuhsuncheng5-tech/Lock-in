@@ -1,3 +1,5 @@
+// Integration checks for campaign and screen transitions.
+
 #include "GameUI.h"
 #include "Game.h"
 #include "SpriteAssets.h"
@@ -8,7 +10,9 @@
 #include <filesystem>
 #include <fstream>
 
+// Exercise game state directly without interactive input.
 struct GameFlowTest {
+    // Check damage immunity and its reset between stages.
     static void invincibility() {
         Game game;
         game.startStage();
@@ -33,6 +37,7 @@ struct GameFlowTest {
         assert(!game.invincible);
     }
 
+    // Check stage progression, rewards and checkpoint handling.
     static void campaign() {
         Game game;
         auto &ui = game.ui;
@@ -99,6 +104,7 @@ struct GameFlowTest {
         assert(empty.gold == 0 && empty.clears == 0 && empty.metaHpLv == 0);
     }
 
+    // Check menu transitions when leaving an active stage.
     static void leaveStage() {
         Game game;
         auto &ui = game.ui;
@@ -128,6 +134,7 @@ struct GameFlowTest {
         assert(ui.screen == Screen::MENU && !loaded.hasRun() && loaded.gold == 27);
     }
 
+    // Verify an immediate kill opens the correct result screen.
     static void instantBossKill(ALLEGRO_FONT *font) {
         Game game;
         game.handleUiAction(UiAction::START);
@@ -168,6 +175,7 @@ struct GameFlowTest {
     }
 };
 
+// Check the mascot's movement and response to clicks.
 static void pauseSlimeMotion() {
     PauseSlime slime;
     const auto start = slime.position();
@@ -191,6 +199,7 @@ static void pauseSlimeMotion() {
     assert(minY < 350 && maxX > 704);
 }
 
+// Verify fallback behavior for damaged campaign files.
 static void saveRecovery() {
     SaveData save;
     save.gold = 345;
@@ -213,6 +222,7 @@ static void saveRecovery() {
     assert(!ended.hasRun() && ended.gold == 265);
 }
 
+// Run game flow checks with isolated save files.
 int main() {
     // Direct invocation must never change the player's files either.
     auto original = std::filesystem::current_path();

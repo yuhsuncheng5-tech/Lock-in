@@ -1,6 +1,9 @@
+// Character asset loading checks.
+
 #include "SpriteAssets.h"
 #include <cassert>
 
+// Initialize Allegro and verify the sprite cache.
 int main() {
     assert(al_init());
     assert(al_init_image_addon());

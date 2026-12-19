@@ -1,8 +1,11 @@
+// Player progression and timing regression tests.
+
 #include "Player.h"
 #include "TimingRing.h"
 #include <cassert>
 #include <cmath>
 
+// Check timing grades, cooldowns and penalties.
 static void timing() {
     using Result = TimingRing::Result;
     TimingRing ring;
@@ -26,6 +29,7 @@ static void timing() {
     ring.update(1);
     assert(ring.slowed() && ring.judge(6) == Result::Good);
 }
+// Check player progression and upgrade choices.
 static void progression() {
     SaveData save;
     save.run = {};
@@ -53,6 +57,7 @@ static void progression() {
     assert(hero.snapshot().isAlive && hero.health() == 140 && hero.currentLevel() == 1);
     assert(hero.loadout().rank[upgrades::Fire][0] == 0);
 }
+// Run timing and player progression assertions.
 int main() {
     timing();
     progression();

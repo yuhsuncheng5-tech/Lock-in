@@ -1,13 +1,17 @@
+// Wave timing, enemy updates, hostile shots and rewards.
+
 #include "WaveSpawner.h"
 #include <cstdlib>
 #include <cmath>
 #include <algorithm>
 
+// Set the world bounds used for spawning and movement.
 WaveSpawner::WaveSpawner(float screenWidth, float screenHeight)
     : screenW(screenWidth), screenH(screenHeight) {
     reset();
 }
 
+// Clear arena state and start survival with the supplied difficulty.
 void WaveSpawner::reset(StageConfig config) {
     difficulty = config;
     phase = GamePhase::SURVIVAL;
@@ -25,6 +29,7 @@ void WaveSpawner::reset(StageConfig config) {
     impacts.clear();
 }
 
+// Stop wave spawning and add the boss without removing surviving enemies.
 void WaveSpawner::startBossFight(const PlayerSnapshot &player) {
     if (phase != GamePhase::SURVIVAL || !player.isAlive) return;
     phase = GamePhase::BOSS_FIGHT;
@@ -34,6 +39,7 @@ void WaveSpawner::startBossFight(const PlayerSnapshot &player) {
     spawnBoss(player);
 }
 
+// Advance the arena by dt seconds and return hits and pickups for the player.
 WaveSpawner::FrameCombatResult WaveSpawner::update(float dt, const PlayerSnapshot &player,
                                                    float magnetRadius) {
     FrameCombatResult result;
@@ -122,6 +128,7 @@ WaveSpawner::FrameCombatResult WaveSpawner::update(float dt, const PlayerSnapsho
         }
     }
 
+    // Remove defeated enemies after processing their rewards.
     enemies.erase(std::remove_if(enemies.begin(), enemies.end(), [](const auto &e) { return !e->isAlive(); }),
                   enemies.end());
 
@@ -142,12 +149,14 @@ WaveSpawner::FrameCombatResult WaveSpawner::update(float dt, const PlayerSnapsho
         }
     }
 
+    // Remove pickups already claimed by the player.
     drops.erase(std::remove_if(drops.begin(), drops.end(), [](const DropItem &d) { return d.isCollected(); }),
                 drops.end());
 
     return result;
 }
 
+// Draw the arena boundary, enemies, hostile effects and drops.
 void WaveSpawner::draw(const SpriteAssets &spriteAssets) const {
     if (arenaShrinking && phase == GamePhase::BOSS_FIGHT) {
         al_draw_circle(arenaCenter.x, arenaCenter.y, arenaRadius + 120.0f, al_map_rgba(180, 30, 30, 35),
@@ -172,6 +181,7 @@ void WaveSpawner::draw(const SpriteAssets &spriteAssets) const {
                        2);
 }
 
+// Overlay enemy hitboxes for debugging.
 void WaveSpawner::drawColliders() const {
     for (const auto &enemy : enemies)
         if (enemy->isAlive()) {
@@ -180,10 +190,12 @@ void WaveSpawner::drawColliders() const {
         }
 }
 
+// Move hostile shots and accumulate player hit effects in the supplied result.
 void WaveSpawner::updateEnemyProjectiles(float dt, const PlayerSnapshot &player, FrameCombatResult &result) {
     constexpr float epRadius = 8.0f;
     for (auto &impact : impacts)
         impact.life -= dt;
+    // Remove impact animations that have finished.
     impacts.erase(std::remove_if(impacts.begin(), impacts.end(), [](auto &i) { return i.life <= 0; }),
                   impacts.end());
     for (auto &ep : enemyProjectiles) {
@@ -207,16 +219,19 @@ void WaveSpawner::updateEnemyProjectiles(float dt, const PlayerSnapshot &player,
         }
     }
 
+    // Discard hostile shots with no remaining travel.
     enemyProjectiles.erase(std::remove_if(enemyProjectiles.begin(), enemyProjectiles.end(),
                                           [](const EnemyProjectile &ep) { return ep.remaining <= 0.0f; }),
                            enemyProjectiles.end());
 }
 
+// Apply damage, handle rewards and return whether this hit killed the enemy.
 bool WaveSpawner::dealDamage(Enemy &enemy, float damage) {
     if (!enemy.takeDamage(damage)) return false;
     onEnemyKilled(enemy);
     return true;
 }
+// Damage overlapping live enemies and return the number hit.
 int WaveSpawner::damageEnemiesInCircle(Vec2 center, float radius, float damage) {
     int hitCount = 0;
     CircleCollider attackCol{center, radius};
@@ -232,6 +247,7 @@ int WaveSpawner::damageEnemiesInCircle(Vec2 center, float radius, float damage) 
     return hitCount;
 }
 
+// Choose a wave enemy and spawn it relative to the player.
 void WaveSpawner::spawnWaveEnemy(const PlayerSnapshot &player) {
     Vec2 spawnPos = getRandomOffscreenPos(player);
 
@@ -263,6 +279,7 @@ void WaveSpawner::spawnWaveEnemy(const PlayerSnapshot &player) {
     enemies.push_back(makeEnemy(chosenType, spawnPos, hpScale * difficulty.health()));
 }
 
+// Create the stage boss with difficulty-adjusted HP near the player.
 void WaveSpawner::spawnBoss(const PlayerSnapshot &player) {
     Vec2 bossPos{std::clamp(player.pos.x, 120.0f, screenW - 120.0f),
                  std::clamp(player.pos.y - 260.0f, 120.0f, screenH - 120.0f)};
@@ -272,6 +289,7 @@ void WaveSpawner::spawnBoss(const PlayerSnapshot &player) {
     enemies.push_back(makeEnemy(EnemyType::BOSS, bossPos, difficulty.bossHealth()));
 }
 
+// Count the kill and handle drops or boss victory.
 void WaveSpawner::onEnemyKilled(const Enemy &enemy) {
     killCount++;
 
@@ -288,6 +306,7 @@ void WaveSpawner::onEnemyKilled(const Enemy &enemy) {
     }
 }
 
+// Return a random spawn point relative to the player within world bounds.
 Vec2 WaveSpawner::getRandomOffscreenPos(const PlayerSnapshot &player) const {
     float angle = (static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX)) * 6.283185f;
     float spawnRadius = 660.0f;

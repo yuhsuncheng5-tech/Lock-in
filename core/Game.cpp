@@ -1,7 +1,10 @@
+// Allegro setup, input routing, fixed steps and frame composition.
+
 #include "Game.h"
 #include "SpriteAssets.h"
 #include "UpgradeUI.h"
 #include <cstdio>
+// Release Allegro resources when the game leaves scope.
 Game::~Game() {
     spriteAssets.clear();
     if (font) al_destroy_font(font);
@@ -10,6 +13,7 @@ Game::~Game() {
     if (display) al_destroy_display(display);
 }
 
+// Set up Allegro and game assets. Return false if required setup fails.
 bool Game::init() {
     if (!al_init()) return false;
     al_init_primitives_addon();
@@ -50,6 +54,7 @@ bool Game::init() {
     return true;
 }
 
+// Process queued events and draw frames until the game closes.
 void Game::run() {
     while (running) {
         ALLEGRO_EVENT ev;
@@ -59,6 +64,7 @@ void Game::run() {
     }
 }
 
+// Restore the player and reset combat for the selected stage.
 void Game::startStage() {
     practice = false;
     invincible = false;
@@ -74,6 +80,7 @@ void Game::startStage() {
     ui.setScreen(Screen::PLAYING);
     ui.checkSave();
 }
+// Return the scale and left and top offsets shared by drawing and mouse input.
 std::array<float, 3> Game::viewport() const {
     float width = static_cast<float>(al_get_display_width(display));
     float height = static_cast<float>(al_get_display_height(display));
@@ -81,6 +88,7 @@ std::array<float, 3> Game::viewport() const {
     return std::array<float, 3>{scale, (width - SCREEN_W * scale) * 0.5f, (height - SCREEN_H * scale) * 0.5f};
 }
 
+// Switch display mode and remember the preference.
 void Game::toggleFullscreen() {
     bool fullscreen = (al_get_display_flags(display) & ALLEGRO_FULLSCREEN_WINDOW) != 0;
     if (al_set_display_flag(display, ALLEGRO_FULLSCREEN_WINDOW, !fullscreen)) {
@@ -92,6 +100,7 @@ void Game::toggleFullscreen() {
     redraw = true;
 }
 
+// Apply a menu command to the game, display or running state.
 void Game::handleUiAction(UiAction action) {
     if (action == UiAction::START || action == UiAction::RESUME)
         std::fill(std::begin(keys), std::end(keys), false);
@@ -109,6 +118,7 @@ void Game::handleUiAction(UiAction action) {
     }
 }
 
+// Judge the timing ring, attempt a cast and check for an immediate win.
 void Game::strongAttack() {
     using Result = TimingRing::Result;
     const auto &build = hero.loadout();
@@ -125,6 +135,7 @@ void Game::strongAttack() {
     resolveBattleOutcome();
 }
 
+// Dispatch one Allegro event. Return false to skip the rest of this loop iteration.
 bool Game::handleEvent(const ALLEGRO_EVENT &ev) {
     if (ev.type == ALLEGRO_EVENT_DISPLAY_CLOSE) {
         running = false;
@@ -146,6 +157,7 @@ bool Game::handleEvent(const ALLEGRO_EVENT &ev) {
     return true;
 }
 
+// Convert window coordinates to game coordinates and route hover or clicks.
 void Game::handleMouse(const ALLEGRO_MOUSE_EVENT &mouse, bool click) {
     auto [scale, left, top] = viewport();
     if (scale <= 0) return;
@@ -164,6 +176,7 @@ void Game::handleMouse(const ALLEGRO_MOUSE_EVENT &mouse, bool click) {
     }
 }
 
+// Record the key and route shortcuts. Return false for a consumed menu, pause or display key.
 bool Game::handleKeyDown(int key, unsigned int modifiers) {
     bool wasDown = keys[key];
     keys[key] = true;
@@ -202,6 +215,7 @@ bool Game::handleKeyDown(int key, unsigned int modifiers) {
     return true;
 }
 
+// Advance UI and music, then step combat if play is active and no choice is pending.
 void Game::update(float dt) {
     ui.update(dt);
     MusicMode musicMode = MusicMode::MENU;
@@ -217,6 +231,7 @@ void Game::update(float dt) {
     resolveBattleOutcome();
 }
 
+// Simulate dt seconds and apply damage, pickups and the battle outcome.
 void Game::updateBattle(float dt) {
     ring.update(dt);
     float moveX = 0.0f, moveY = 0.0f;
@@ -243,6 +258,7 @@ void Game::updateBattle(float dt) {
     hero.gainExp(combat.expGained);
 }
 
+// Handle a finished battle, update rewards when eligible and select the result screen.
 void Game::resolveBattleOutcome() {
     if (ui.screen != Screen::PLAYING) return;
     const auto phase = spawner.getPhase();
@@ -272,6 +288,7 @@ void Game::resolveBattleOutcome() {
     ui.checkSave();
 }
 
+// Compose the current frame at the window scale and present it.
 void Game::draw() {
     redraw = false;
     ALLEGRO_TRANSFORM transform;
@@ -295,6 +312,7 @@ void Game::draw() {
     al_flip_display();
 }
 
+// Draw the arena and combat layers relative to the camera.
 void Game::drawWorld() {
     const auto &player = hero.snapshot();
     auto view = viewport();
@@ -333,6 +351,7 @@ void Game::drawWorld() {
     ring.draw(player.pos, hero.loadout().tolerance(), font);
 }
 
+// Draw player stats, stage timers and combat indicators.
 void Game::drawHud() {
     const auto &build = hero.loadout();
     char hud[160];
@@ -365,6 +384,7 @@ void Game::drawHud() {
         upgrades::drawCards(font, build, hero.offerLevel(), hero.pending(), mouseX, mouseY);
 }
 
+// Age trail particles by dt seconds and emit new ones at the moving player.
 void Game::updateDust(float dt, Vec2 pos, bool moving) {
     if (moving) {
         dustTimer -= dt;
@@ -376,10 +396,12 @@ void Game::updateDust(float dt, Vec2 pos, bool moving) {
     }
     for (auto &particle : dust)
         particle.life -= dt;
+    // Discard expired trail particles.
     dust.erase(std::remove_if(dust.begin(), dust.end(), [](const Dust &p) { return p.life <= 0; }),
                dust.end());
 }
 
+// Draw the arena floor using the camera offset.
 void Game::drawFloor(float camX, float camY) const {
     const float tileSize = 80.0f;
     int startCol = std::max(0, static_cast<int>(std::floor(camX / tileSize)));
@@ -401,6 +423,7 @@ void Game::drawFloor(float camX, float camY) const {
     }
 }
 
+// Project world positions onto the small arena map.
 void Game::drawMinimap() const {
     const auto &player = hero.snapshot();
     const float mapSize = 120.0f;

@@ -1,5 +1,8 @@
+// Automatic attacks and strong attack strategies.
+
 #include "WeaponSystem.h"
 
+// Chain damage through nearby targets, scaling each jump and skipping the supplied ID.
 void WeaponSystem::arc(Vec2 p, float range, int count, float damage, float factor, Id skip) {
     std::vector<Id> seen{skip};
     for (int i = 0; i < count; ++i) {
@@ -14,6 +17,7 @@ void WeaponSystem::arc(Vec2 p, float range, int count, float damage, float facto
     }
 }
 
+// Resolve one attack step at the player or target point and report success.
 bool WeaponSystem::execute(Action action, Vec2 player, Vec2 point, bool last) {
     using namespace upgrades;
     auto ranks = action.levels;
@@ -85,6 +89,7 @@ bool WeaponSystem::execute(Action action, Vec2 player, Vec2 point, bool last) {
     return true;
 }
 
+// Advance automatic fire and apply the equipped weapon using the supplied power.
 void WeaponSystem::autoAttack(float dt, Vec2 p, const upgrades::Build &build, float power) {
     using namespace upgrades;
     Style s = build.equipped[Auto];
@@ -116,11 +121,16 @@ void WeaponSystem::autoAttack(float dt, Vec2 p, const upgrades::Build &build, fl
     }
 }
 
+// Define how a strong attack starts in the supplied weapon system.
 struct WeaponSystem::AttackStrategy {
+    // Allow cleanup through the common strategy interface.
     virtual ~AttackStrategy() = default;
+    // Start an action at the origin and report whether it fired.
     virtual bool cast(WeaponSystem &system, Action action, Vec2 origin) const = 0;
 };
+// Handle attacks centered on the caster.
 struct WeaponSystem::RadialAttack final : AttackStrategy {
+    // Apply the initial pulse, queue extra waves and report success.
     bool cast(WeaponSystem &system, Action action, Vec2 origin) const override {
         int extra = action.style == upgrades::Wave ? action.levels[0] : 0;
         system.execute(action, origin, origin, !extra);
@@ -131,7 +141,9 @@ struct WeaponSystem::RadialAttack final : AttackStrategy {
         return true;
     }
 };
+// Aim projectile attacks at a nearby enemy.
 struct WeaponSystem::VolleyAttack final : AttackStrategy {
+    // Launch a spread at the nearest target or return false if none is in range.
     bool cast(WeaponSystem &system, Action action, Vec2 origin) const override {
         auto *target = system.nearest(origin, 500);
         if (!target) return false;
@@ -139,7 +151,9 @@ struct WeaponSystem::VolleyAttack final : AttackStrategy {
         return true;
     }
 };
+// Schedule lightning at distinct enemy positions.
 struct WeaponSystem::ThunderAttack final : AttackStrategy {
+    // Queue repeated strikes and return whether any target was found.
     bool cast(WeaponSystem &system, Action action, Vec2 origin) const override {
         std::vector<Id> seen;
         int targets = 1 + action.levels[0], repeats = 1 + action.levels[1];
@@ -152,7 +166,9 @@ struct WeaponSystem::ThunderAttack final : AttackStrategy {
         return !seen.empty();
     }
 };
+// Place a persistent pull field on a nearby enemy.
 struct WeaponSystem::BlackHoleAttack final : AttackStrategy {
+    // Create the field at the target or return false if no target is in range.
     bool cast(WeaponSystem &system, Action action, Vec2 origin) const override {
         auto *target = system.nearest(origin, 500);
         if (!target) return false;
@@ -163,6 +179,7 @@ struct WeaponSystem::BlackHoleAttack final : AttackStrategy {
         return true;
     }
 };
+// Dispatch by attack style and return whether the cast started.
 bool WeaponSystem::cast(Action action, Vec2 origin) {
     static const RadialAttack radial;
     static const ThunderAttack thunder;

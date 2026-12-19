@@ -1,9 +1,12 @@
+// Upgrade offers and weapon behavior tests.
+
 #include "WeaponSystem.h"
 #include "UpgradeUI.h"
 #include <cassert>
 #include <cmath>
 using namespace upgrades;
 
+// Check card eligibility, rerolls, layout and fallback offers.
 static void cards() {
     std::mt19937 rng(123);
     Build b;
@@ -51,21 +54,26 @@ static void cards() {
 }
 
 // Keep the boss stationary to measure damage independently of AI and auto shots.
+// Provide a repeatable boss encounter for weapon tests.
 struct Arena {
     WaveSpawner world{2400, 2400};
     WeaponSystem weapons{world};
     Build b;
     Vec2 p{1200, 1200};
+    // Spawn a boss and equip the initial test loadout.
     Arena() {
         world.startBossFight({p});
         b.equipped = {Orbit, Split, Fire};
     }
+    // Advance weapon simulation for the requested number of frames at 60 Hz.
     void run(int frames) {
         for (int i = 0; i < frames; ++i)
             weapons.update(1.f / 60, p, b, 1);
     }
+    // Return the HP lost by the test boss.
     float dealt() const { return 3600 - world.getEnemies().front()->getHp(); }
 };
+// Check projectile counts, damage timing, combos and lethal hits.
 static void combat() {
     // A narrow test arena makes all spawn points coincide. Each generation
     // must skip its ancestors' targets and stop even with more enemies present.
@@ -132,6 +140,7 @@ static void combat() {
     lethal.run(210);
     assert(lethal.world.getKillCount() == 1 && lethal.world.getPhase() == GamePhase::VICTORY);
 }
+// Run offer and combat checks across weapon combinations.
 int main() {
     cards();
     combat();

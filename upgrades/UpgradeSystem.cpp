@@ -1,5 +1,9 @@
+// Card selection rules and build changes.
+
 #include "UpgradeSystem.h"
+// Group upgrade definitions and player build logic.
 namespace upgrades {
+// Use level and RNG to fill three choices, spending a reroll only when requested and available.
 void Build::deal(int level, std::mt19937 &rng, bool reroll) {
     if (reroll && !rerolls) return;
     std::vector<Card> pool;
@@ -19,21 +23,26 @@ void Build::deal(int level, std::mt19937 &rng, bool reroll) {
     std::shuffle(pool.begin(), pool.end(), rng);
     if (level == 2 && !reroll) {
         // Show both new projectile families on the first offer.
+        // Prioritize Fire and Split swaps in the shuffled pool.
         std::stable_partition(pool.begin(), pool.end(),
                               [](Card c) { return c.kind == Swap && (c.id == Fire || c.id == Split); });
     }
     if (level == 3 && !reroll) {
+        // Prefer the first trait of the most recent swap.
         std::stable_partition(pool.begin(), pool.end(),
                               [&](Card c) { return c.kind == Enhance && c.id == lastSwap && c.trait == 0; });
     }
     if (reroll) {
         --rerolls;
+        // Move unseen cards ahead of the previous offer.
         std::stable_partition(pool.begin(), pool.end(), [&](Card c) {
             return std::find(cards.begin(), cards.end(), c) == cards.end();
         });
     }
     int n = 0;
+    // Move one matching card into the offer, falling back to the first available card.
     auto pick = [&](Kind kind, int id = -1) {
+        // Match swaps by slot and other cards by ID when a filter is supplied.
         auto it = std::find_if(pool.begin(), pool.end(), [&](Card c) {
             return c.kind == kind && (id < 0 || (kind == Swap ? int(forms[c.id].slot) : c.id) == id);
         });
@@ -57,6 +66,7 @@ void Build::deal(int level, std::mt19937 &rng, bool reroll) {
     }
 }
 
+// Apply one offered card to the matching stat, slot, trait or rhythm bonus.
 void Build::apply(Card c) {
     switch (c.kind) {
     case StatUp:

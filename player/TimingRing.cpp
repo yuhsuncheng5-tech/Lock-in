@@ -1,7 +1,10 @@
+// Ring timing, judgment and visual feedback.
+
 #include "TimingRing.h"
 #include <allegro5/allegro_primitives.h>
 #include <cmath>
 #include <algorithm>
+// Advance cooldowns and the shrinking cycle by dt seconds.
 void TimingRing::update(float dt) {
     bool coolingDown = strongCooldown > 0.0f;
     strongCooldown = std::max(0.0f, strongCooldown - dt);
@@ -15,11 +18,13 @@ void TimingRing::update(float dt) {
         ringTime = std::fmod(ringTime + dt * ringSpeedMultiplier, ringPeriod);
     }
 }
+// Compare the radius error with the perfect tolerance and return a timing grade.
 TimingRing::Result TimingRing::judge(float tolerance) const {
     float error = std::abs(radius() - ringTarget);
     if (error > 22) return Result::Miss;
     return error <= tolerance ? Result::Perfect : Result::Good;
 }
+// Show the result and apply cooldown or miss delay. No target preserves the cycle.
 void TimingRing::resolve(Result result, float cooldown) {
     feedback = result;
     effectTimer = 0.5f;
@@ -32,6 +37,7 @@ void TimingRing::resolve(Result result, float cooldown) {
     strongCooldown = cooldown;
     effectTimer = 0.35f;
 }
+// Draw the ring and timing feedback at the supplied player position.
 void TimingRing::draw(Vec2 pos, float tolerance, ALLEGRO_FONT *font) const {
     float ringRadius = radius();
     al_draw_circle(pos.x, pos.y, ringTarget, al_map_rgb(40, 100, 75), tolerance * 2.0f);

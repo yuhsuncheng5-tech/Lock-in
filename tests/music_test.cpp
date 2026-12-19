@@ -1,8 +1,11 @@
+// Playback and pause regression checks.
+
 #include "Music.h"
 #include <allegro5/allegro.h>
 #include <cstdio>
 #include <cassert>
 
+// Test track switching with a muted mixer. Return 77 if music setup fails.
 int main() {
     if (!al_init()) return 1;
     Music music;
