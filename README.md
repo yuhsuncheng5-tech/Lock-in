@@ -1,6 +1,16 @@
 # Lock in
 This is the final project of our course.
 
+## About the game
+
+**Lock In** is a top-down survival game with three stages. Your character attacks automatically while you dodge enemies and time special attacks. Survive each wave for 90 seconds, then defeat the boss within the next 90 seconds.
+
+## How to play
+
+1. **Keep moving.** Use WASD or the arrow keys to dodge charges and projectiles. Collect EXP gems from fallen enemies.
+2. **Time your attack.** Watch the shrinking ring around your character. Press Space as it overlaps the green band for a Perfect. A near miss triggers your yellow skill. With the starting weapons, green releases a shockwave and yellow fires an energy ball.
+3. **Build your loadout.** Each time you level up, choose one of three cards to boost your stats, swap a weapon, or strengthen a skill. Try pulling enemies together with Gravity, then hitting the group with Fireball.
+
 ## Build on Ubuntu / WSL
 
 Install `g++`, `make`, `pkg-config` and `liballegro5-dev`. From the project root, run
